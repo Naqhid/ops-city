@@ -3,10 +3,10 @@ import { Pencil, Plus, Trash2, X } from 'lucide-react'
 import { apiRequest } from '../lib/api'
 import { TableWrap, TableHead, Th } from '../shared'
 
-export type AuthUser = { id: number | string; email: string; username: string; name: string; role: string; organizationId?: number | null; organizationName?: string | null }
+export type AuthUser = { id: number | string; email: string; username: string; name: string; role: string; organizationId?: number | null; organizationName?: string | null; permissions?: string[] }
 
-type Org = { OrganizationID: number; Name: string; OrgCode?: string; City?: string; Country?: string; Phone?: string; Email?: string; Status?: number; Currency?: string; PayFreq?: string; AddLine1?: string; AddLine2?: string; Website?: string; pContactName?: string; pContactEmail?: string; pContactPhone?: string; sContactName?: string; sContactEmail?: string; sContactPhone?: string }
-type Role = { id: number; name: string; description: string | null; is_system: number }
+type Org = { OrganizationID: number; Name: string; OrgCode?: string; City?: string; Country?: string; Phone?: string; Email?: string; Status?: number; Currency?: string; PayFreq?: string; AddLine1?: string; AddLine2?: string; Pin?: string; Website?: string; pContactName?: string; pContactEmail?: string; pContactPhone?: string; sContactName?: string; sContactEmail?: string; sContactPhone?: string; NoOfSubsYears?: number; SubAmount?: number; StartDateSubsc?: string; EndDateSubsc?: string; SubscRenewDate?: string; SubscStatus?: string; ArchiveReason?: string; Comments?: string }
+type Role = { id: number; name: string; description: string | null; is_system: number; is_active: number }
 type User = { id: number; email: string; username: string; display_name: string | null; role: string; organization_id: number | null; is_active: number }
 
 const master = {
@@ -48,7 +48,7 @@ function useSave(resource: string, close: () => void, reload: () => void) {
 }
 async function confirmDelete(resource: string, id: number, what: string, setError: (m: string) => void, reload: () => void) {
   if (!window.confirm(`Delete ${what}? This cannot be undone.`)) return
-  try { await master.remove(resource, id); reload() } catch (e) { setError(e instanceof Error ? e.message : 'Could not delete') }
+  void master.remove(resource, id).then(reload).catch(e => setError(e instanceof Error ? e.message : 'Could not delete'))
 }
 
 /* ---------------- Organizations ---------------- */
@@ -56,45 +56,128 @@ export function OrganizationsPage({ currentUser }: { currentUser: AuthUser | nul
   const isAdmin = currentUser?.role === 'admin'
   const { rows, error, setError, loading, reload } = useList<Org>('organizations')
   const [edit, setEdit] = useState<Partial<Org> | null>(null)
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
   const save = useSave('organizations', () => setEdit(null), reload)
   const set = (k: keyof Org) => (v: string) => setEdit(e => ({ ...e, [k]: v }))
+  const filtered = rows.filter(org => `${org.OrgCode ?? ''} ${org.Name} ${org.AddLine1 ?? ''} ${org.City ?? ''} ${org.Country ?? ''} ${org.Phone ?? ''} ${org.Email ?? ''}`.toLowerCase().includes(search.toLowerCase()))
+    .filter(org => statusFilter === '' || String(org.Status ?? 1) === statusFilter)
+  const archive = async (org: Org) => {
+    const nextStatus = org.Status === 2 ? 1 : 2
+    const label = nextStatus === 2 ? 'archive' : 'restore'
+    if (!window.confirm(`${label[0].toUpperCase()}${label.slice(1)} ${org.Name}?`)) return
+    const reason = nextStatus === 2 ? window.prompt(`Why are you archiving ${org.Name}?`)?.trim() : ''
+    if (nextStatus === 2 && !reason) return
+    try { await master.save('organizations', org.OrganizationID, { Status: nextStatus, ArchiveReason: reason }); reload() }
+    catch (e) { setError(e instanceof Error ? e.message : `Could not ${label} organization`) }
+  }
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
     <Head title="Manage Organizations" addLabel="New Organization" onAdd={isAdmin ? () => setEdit({ Status: 1 }) : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
-    <TableWrap><TableHead><Th>Code</Th><Th>Name</Th><Th>City</Th><Th>Country</Th><Th>Pay Frequency</Th><Th>Status</Th>{isAdmin && <Th>Action</Th>}</TableHead>
-      <tbody>{rows.map(o => <tr key={o.OrganizationID}><td>{o.OrgCode}</td><td>{o.Name}</td><td>{o.City}</td><td>{o.Country}</td><td>{o.PayFreq}</td><td>{o.Status === 0 ? 'Inactive' : 'Active'}</td>
-        {isAdmin && <td style={{ whiteSpace: 'nowrap' }}><button className="edit-btn" onClick={() => setEdit(o)}><Pencil size={14} /> Edit</button> <button className="edit-btn" onClick={() => confirmDelete('organizations', o.OrganizationID, o.Name, setError, reload)}><Trash2 size={14} /> Delete</button></td>}</tr>)}
-        {!rows.length && <tr><td colSpan={7}>{loading ? 'Loadingâ€¦' : 'No organizations found.'}</td></tr>}</tbody></TableWrap>
+    <div className="toolbar"><label className="search"><input aria-label="Search organizations" placeholder="Search code, name, address, city, country, phone, or email" value={search} onChange={e => setSearch(e.target.value)} /></label><Select label="Status" value={statusFilter} onChange={setStatusFilter} options={[['', 'All statuses'], ['1', 'Active'], ['0', 'Inactive'], ['2', 'Archived']]} /><button className="secondary-btn" onClick={reload}>Refresh</button></div>
+    <TableWrap><TableHead><Th>Code</Th><Th>Name</Th><Th>Address</Th><Th>City / Country</Th><Th>Phone / Email</Th><Th>Currency</Th><Th>Subscription end</Th><Th>Status</Th>{isAdmin && <Th>Action</Th>}</TableHead>
+      <tbody>{filtered.map(o => <tr key={o.OrganizationID}><td>{o.OrgCode}</td><td>{o.Name}</td><td>{o.AddLine1}</td><td>{[o.City, o.Country].filter(Boolean).join(' / ')}</td><td>{[o.Phone, o.Email].filter(Boolean).join(' / ')}</td><td>{o.Currency}</td><td>{o.EndDateSubsc?.slice(0, 10) ?? '—'}</td><td>{o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active'}</td>
+        {isAdmin && <td style={{ whiteSpace: 'nowrap' }}><button className="edit-btn" onClick={() => setEdit(o)}><Pencil size={14} /> Edit</button> <button className="edit-btn" onClick={() => void archive(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button> <button className="edit-btn" onClick={() => confirmDelete('organizations', o.OrganizationID, o.Name, setError, reload)}><Trash2 size={14} /> Delete permanently</button></td>}</tr>)}
+        {!filtered.length && <tr><td colSpan={isAdmin ? 9 : 8}>{loading ? 'Loadingâ€¦' : 'No organizations found.'}</td></tr>}</tbody></TableWrap>
   </section>
     {edit && <Modal title={edit.OrganizationID ? 'Edit Organization' : 'New Organization'} onClose={() => setEdit(null)} saving={save.saving} error={save.error} onSave={() => save.run(edit.OrganizationID ?? null, edit)}>
       <Input label="Name" required value={edit.Name} onChange={set('Name')} /><Input label="Organization code" value={edit.OrgCode} onChange={set('OrgCode')} />
-      <Input label="Address line 1" value={edit.AddLine1} onChange={set('AddLine1')} /><Input label="Address line 2" value={edit.AddLine2} onChange={set('AddLine2')} />
-      <Input label="City" value={edit.City} onChange={set('City')} /><Input label="Country" value={edit.Country} onChange={set('Country')} />
-      <Input label="Currency (e.g. QAR)" value={edit.Currency} onChange={set('Currency')} /><Input label="Phone" value={edit.Phone} onChange={set('Phone')} /><Input label="Email" value={edit.Email} onChange={set('Email')} /><Input label="Website" value={edit.Website} onChange={set('Website')} />
-      <Select label="Payment frequency" value={edit.PayFreq ?? ''} onChange={set('PayFreq')} options={[['', 'â€”'], ['Monthly', 'Monthly'], ['Quarterly', 'Quarterly'], ['Half Yearly', 'Half Yearly'], ['Yearly', 'Yearly']]} />
-      <Input label="Primary contact name" value={edit.pContactName} onChange={set('pContactName')} /><Input label="Primary contact email" value={edit.pContactEmail} onChange={set('pContactEmail')} /><Input label="Primary contact phone" value={edit.pContactPhone} onChange={set('pContactPhone')} />
-      <Select label="Status" value={edit.Status ?? 1} onChange={set('Status')} options={[[1, 'Active'], [0, 'Inactive']]} />
+      <Input label="Address line 1" required value={edit.AddLine1} onChange={set('AddLine1')} /><Input label="Address line 2" value={edit.AddLine2} onChange={set('AddLine2')} />
+      <Input label="Postal / PIN code" value={edit.Pin} onChange={set('Pin')} /><Input label="City" required value={edit.City} onChange={set('City')} /><Input label="Country" required value={edit.Country} onChange={set('Country')} />
+      <Input label="Currency" required value={edit.Currency} onChange={set('Currency')} /><Input label="Phone" required value={edit.Phone} onChange={set('Phone')} /><Input label="Email" required type="email" value={edit.Email} onChange={set('Email')} /><Input label="Website" value={edit.Website} onChange={set('Website')} />
+      <Select label="Payment frequency" value={edit.PayFreq ?? ''} onChange={set('PayFreq')} options={[['', 'Select frequency'], ['Monthly', 'Monthly'], ['Quarterly', 'Quarterly'], ['Half Yearly', 'Half-yearly'], ['Yearly', 'Yearly'], ['Custom', 'Custom']]} />
+      <Input label="Primary contact name" value={edit.pContactName} onChange={set('pContactName')} /><Input label="Primary contact email" type="email" value={edit.pContactEmail} onChange={set('pContactEmail')} /><Input label="Primary contact phone" value={edit.pContactPhone} onChange={set('pContactPhone')} />
+      <Input label="Secondary contact name" value={edit.sContactName} onChange={set('sContactName')} /><Input label="Secondary contact email" type="email" value={edit.sContactEmail} onChange={set('sContactEmail')} /><Input label="Secondary contact phone" value={edit.sContactPhone} onChange={set('sContactPhone')} />
+      <Input label="Subscription duration (years)" type="number" value={edit.NoOfSubsYears} onChange={set('NoOfSubsYears')} /><Input label="Subscription amount" type="number" value={edit.SubAmount} onChange={set('SubAmount')} />
+      <Input label="Subscription start" type="date" value={edit.StartDateSubsc?.slice(0, 10)} onChange={set('StartDateSubsc')} /><Input label="Subscription end" type="date" value={edit.EndDateSubsc?.slice(0, 10)} onChange={set('EndDateSubsc')} /><Input label="Renewal date" type="date" value={edit.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} />
+      <Select label="Subscription status" value={edit.SubscStatus ?? 'Active'} onChange={set('SubscStatus')} options={['Active', 'Due soon', 'Expired', 'Cancelled'].map(value => [value, value])} />
+      <Select label="Status" value={edit.Status ?? 1} onChange={set('Status')} options={[[1, 'Active'], [0, 'Inactive'], [2, 'Archived']]} /><Input label="Reason for deactivation/archive" value={edit.ArchiveReason} onChange={set('ArchiveReason')} /><Input label="Internal comments" value={edit.Comments} onChange={set('Comments')} />
     </Modal>}
   </div>
 }
 
 /* ---------------- Roles ---------------- */
+const permissionGroups: [string, string[]][] = [
+  ['Dashboard', ['dashboard.view']],
+  ['Organizations', ['organizations.view', 'organizations.create', 'organizations.edit', 'organizations.archive', 'organizations.delete', 'organizations.history']],
+  ['Users', ['users.view', 'users.create', 'users.edit', 'users.deactivate', 'users.reset_password', 'users.assign_roles']],
+  ['Roles', ['roles.view', 'roles.create', 'roles.edit', 'roles.archive', 'roles.delete']],
+  ['Buildings', ['buildings.view', 'buildings.create', 'buildings.edit', 'buildings.archive', 'buildings.delete', 'buildings.documents', 'buildings.history']],
+  ['Floors and units', ['floors_units.view', 'floors_units.create', 'floors_units.edit', 'floors_units.archive', 'floors_units.delete']],
+  ['Building leases and rents', ['building_leases.view', 'building_leases.create', 'building_leases.edit', 'building_leases.payment', 'building_leases.invoice', 'building_leases.renew', 'building_leases.close_out']],
+  ['Building expenses and maintenance', ['expenses.view', 'expenses.create', 'expenses.edit', 'expenses.payment', 'expenses.invoice', 'expenses.delete']],
+  ['Tenants', ['tenants.view', 'tenants.create', 'tenants.edit', 'tenants.archive', 'tenants.close_out', 'tenants.documents', 'tenants.history']],
+  ['Tenant leases and rents', ['tenant_leases.view', 'tenant_leases.create', 'tenant_leases.edit', 'tenant_leases.payment', 'tenant_leases.invoice', 'tenant_leases.renew', 'tenant_leases.close_out']],
+  ['Agreements', ['agreements.view', 'agreements.edit_templates', 'agreements.generate', 'agreements.download', 'agreements.email']],
+  ['Reports', ['reports.view', 'reports.export']],
+  ['Finance', ['finance.view', 'finance.post']],
+]
+
 export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
   const isAdmin = currentUser?.role === 'admin'
   const { rows, error, setError, loading, reload } = useList<Role>('roles')
   const [edit, setEdit] = useState<Partial<Role> | null>(null)
-  const save = useSave('roles', () => setEdit(null), reload)
+  const [selectedPermissions, setSelectedPermissions] = useState<string[]>([])
+  const [roleError, setRoleError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [permissionLoading, setPermissionLoading] = useState(false)
+  const [search, setSearch] = useState('')
+  const visible = rows.filter(role => `${role.name} ${role.description ?? ''}`.toLowerCase().includes(search.toLowerCase()))
+  const openNew = () => { setEdit({ is_active: 1 }); setSelectedPermissions([]); setRoleError('') }
+  const openEdit = async (role: Role, duplicate = false) => {
+    setRoleError('')
+    setPermissionLoading(true)
+    try {
+      const result = await apiRequest<{ data: string[] }>(`/master/roles/${role.id}/permissions`)
+      setSelectedPermissions(result.data)
+      setEdit(duplicate
+        ? { name: `${role.name}_copy`, description: role.description, is_active: 1 }
+        : { ...role })
+    } catch (e) {
+      setRoleError(e instanceof Error ? e.message : 'Could not load role permissions')
+    } finally { setPermissionLoading(false) }
+  }
+  const saveRole = async () => {
+    if (!edit?.name?.trim()) { setRoleError('Role name is required.'); return }
+    if (!selectedPermissions.length) { setRoleError('Select at least one permission.'); return }
+    setSaving(true); setRoleError('')
+    try {
+      await apiRequest(`/master/roles${edit.id ? `/${edit.id}` : ''}`, {
+        method: edit.id ? 'PUT' : 'POST',
+        body: JSON.stringify({ name: edit.name, description: edit.description, is_active: edit.is_active, permissions: selectedPermissions }),
+      })
+      setEdit(null)
+      reload()
+    } catch (e) { setRoleError(e instanceof Error ? e.message : 'Could not save role') }
+    finally { setSaving(false) }
+  }
+  const setRoleField = (key: keyof Role) => (value: string) => setEdit(current => ({ ...current, [key]: value }))
+  const togglePermission = (permission: string) => setSelectedPermissions(current =>
+    current.includes(permission) ? current.filter(item => item !== permission) : [...current, permission])
+  const toggleGroup = (permissions: string[]) => {
+    const allSelected = permissions.every(permission => selectedPermissions.includes(permission))
+    setSelectedPermissions(current => allSelected
+      ? current.filter(permission => !permissions.includes(permission))
+      : [...new Set([...current, ...permissions])])
+  }
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    <Head title="Manage Roles" addLabel="New Role" onAdd={isAdmin ? () => setEdit({}) : undefined} />
+    <Head title="Manage Roles" addLabel="New Role" onAdd={isAdmin ? openNew : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
-    <TableWrap><TableHead><Th>Role</Th><Th>Description</Th><Th>Type</Th>{isAdmin && <Th>Action</Th>}</TableHead>
-      <tbody>{rows.map(r => <tr key={r.id}><td>{r.name}</td><td>{r.description}</td><td>{r.is_system ? 'System' : 'Custom'}</td>
-        {isAdmin && <td style={{ whiteSpace: 'nowrap' }}>{!r.is_system && <><button className="edit-btn" onClick={() => setEdit(r)}><Pencil size={14} /> Edit</button> <button className="edit-btn" onClick={() => confirmDelete('roles', r.id, r.name, setError, reload)}><Trash2 size={14} /> Delete</button></>}</td>}</tr>)}
-        {!rows.length && <tr><td colSpan={4}>{loading ? 'Loadingâ€¦' : 'No roles found.'}</td></tr>}</tbody></TableWrap>
-    <p style={{ color: '#7a8799', fontSize: 12, marginTop: 14 }}>Access rules: admin sees all organizations; org_admin manages users and data of one organization; manager reads and writes one organization's data; viewer is read-only. Custom roles currently have manager-level data access.</p>
+    <div className="toolbar"><label className="search"><input aria-label="Search roles" placeholder="Search role name or identifier" value={search} onChange={e => setSearch(e.target.value)} /></label><button className="secondary-btn" onClick={reload}>Refresh</button></div>
+    <TableWrap><TableHead><Th>Role</Th><Th>Description</Th><Th>Type</Th><Th>Status</Th>{isAdmin && <Th>Action</Th>}</TableHead>
+      <tbody>{visible.map(r => <tr key={r.id}><td>{r.name}</td><td>{r.description}</td><td>{r.is_system ? 'System' : 'Custom'}</td><td>{r.is_active ? 'Active' : 'Archived'}</td>
+        {isAdmin && <td style={{ whiteSpace: 'nowrap' }}>{!r.is_system && <><button className="edit-btn" onClick={() => void openEdit(r)}><Pencil size={14} /> Edit</button> <button className="edit-btn" onClick={() => void openEdit(r, true)}>Duplicate</button> <button className="edit-btn" onClick={() => master.save('roles', r.id, { is_active: r.is_active ? 0 : 1 }).then(reload).catch(e => setError(e.message))}>{r.is_active ? 'Archive' : 'Restore'}</button> <button className="edit-btn" onClick={() => confirmDelete('roles', r.id, r.name, setError, reload)}><Trash2 size={14} /> Delete</button></>}</td>}</tr>)}
+        {!visible.length && <tr><td colSpan={isAdmin ? 5 : 4}>{loading ? 'Loadingâ€¦' : 'No roles found.'}</td></tr>}</tbody></TableWrap>
   </section>
-    {edit && <Modal title={edit.id ? 'Edit Role' : 'New Role'} onClose={() => setEdit(null)} saving={save.saving} error={save.error} onSave={() => save.run(edit.id ?? null, { name: edit.name, description: edit.description })}>
-      <Input label="Role name (lowercase, underscores)" required value={edit.name} onChange={v => setEdit(e => ({ ...e, name: v }))} /><Input label="Description" value={edit.description} onChange={v => setEdit(e => ({ ...e, description: v }))} />
+    {edit && <Modal title={edit.id ? 'Edit Role' : 'New Role'} onClose={() => setEdit(null)} saving={saving || permissionLoading} error={roleError} onSave={saveRole}>
+      <Input label="Role name (lowercase, underscores)" required value={edit.name} onChange={setRoleField('name')} /><Input label="Description" value={edit.description} onChange={setRoleField('description')} />
+      {edit.id && <Select label="Status" value={edit.is_active ?? 1} onChange={value => setEdit(current => ({ ...current, is_active: Number(value) }))} options={[[1, 'Active'], [0, 'Archived']]} />}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}><button type="button" className="secondary-btn" onClick={() => setSelectedPermissions(permissionGroups.flatMap(([, permissions]) => permissions))}>Select all</button><button type="button" className="secondary-btn" onClick={() => setSelectedPermissions([])}>Clear all</button></div>
+      {permissionLoading ? <p>Loading permissions…</p> : permissionGroups.map(([group, permissions]) => <fieldset key={group} style={{ border: '1px solid #d5deea', borderRadius: 8, padding: 12 }}>
+        <legend style={{ padding: '0 6px', fontWeight: 700 }}>{group}</legend>
+        <label style={{ display: 'block', marginBottom: 8 }}><input type="checkbox" checked={permissions.every(permission => selectedPermissions.includes(permission))} onChange={() => toggleGroup(permissions)} /> Select section</label>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 8 }}>{permissions.map(permission => <label key={permission} style={{ fontSize: 13 }}><input type="checkbox" checked={selectedPermissions.includes(permission)} onChange={() => togglePermission(permission)} /> {permission.split('.')[1].replaceAll('_', ' ')}</label>)}</div>
+      </fieldset>)}
     </Modal>}
   </div>
 }
@@ -106,15 +189,21 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
   const [edit, setEdit] = useState<(Partial<User> & { password?: string }) | null>(null)
   const save = useSave('users', () => setEdit(null), users.reload)
   const orgName = (id: number | null) => orgs.rows.find(o => o.OrganizationID === id)?.Name ?? (id ? `#${id}` : 'â€”')
-  const roleOptions: [string, string][] = roles.rows.filter(r => isAdmin || r.name !== 'admin').map(r => [r.name, r.name])
+  const roleOptions: [string, string][] = roles.rows.filter(r => r.is_active && (isAdmin || r.name !== 'admin')).map(r => [r.name, r.name])
   const set = (k: keyof User | 'password') => (v: string) => setEdit(e => ({ ...e, [k]: v }))
   const startNew = () => setEdit({ role: roleOptions.find(([n]) => n === 'viewer')?.[0] ?? roleOptions[0]?.[0] ?? '', organization_id: isAdmin ? null : currentUser?.organizationId ?? null, is_active: 1 })
+  const toggleUserStatus = async (user: User) => {
+    const active = !user.is_active
+    if (!window.confirm(`${active ? 'Activate' : 'Deactivate'} ${user.display_name || user.email}?`)) return
+    try { await master.save('users', user.id, { is_active: active ? 1 : 0 }); users.reload() }
+    catch (e) { users.setError(e instanceof Error ? e.message : 'Could not change user status') }
+  }
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
     <Head title="Manage Users" addLabel="New User" onAdd={startNew} />
     {(users.error || roles.error) && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{users.error || roles.error}</div>}
     <TableWrap><TableHead><Th>Name</Th><Th>Email</Th><Th>Username</Th><Th>Organization</Th><Th>Role</Th><Th>Status</Th><Th>Action</Th></TableHead>
       <tbody>{users.rows.map(u => <tr key={u.id}><td>{u.display_name}</td><td>{u.email}</td><td>{u.username}</td><td>{orgName(u.organization_id)}</td><td>{u.role}</td><td>{u.is_active ? 'Active' : 'Inactive'}</td>
-        <td style={{ whiteSpace: 'nowrap' }}><button className="edit-btn" onClick={() => setEdit({ ...u, password: '' })}><Pencil size={14} /> Edit</button>{String(u.id) !== String(currentUser?.id) && <> <button className="edit-btn" onClick={() => confirmDelete('users', u.id, u.email, users.setError, users.reload)}><Trash2 size={14} /> Delete</button></>}</td></tr>)}
+        <td style={{ whiteSpace: 'nowrap' }}><button className="edit-btn" onClick={() => setEdit({ ...u, password: '' })}><Pencil size={14} /> Edit</button>{String(u.id) !== String(currentUser?.id) && <> <button className="edit-btn" onClick={() => void toggleUserStatus(u)}>{u.is_active ? 'Deactivate' : 'Activate'}</button></>}</td></tr>)}
         {!users.rows.length && <tr><td colSpan={7}>{users.loading ? 'Loadingâ€¦' : 'No users found.'}</td></tr>}</tbody></TableWrap>
   </section>
     {edit && <Modal title={edit.id ? 'Edit User' : 'New User'} onClose={() => setEdit(null)} saving={save.saving} error={save.error} onSave={() => save.run(edit.id ?? null, { ...edit, password: edit.password || undefined })}>

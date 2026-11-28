@@ -1,44 +1,82 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { listResource, createResource, updateResource } from "../lib/api";
+import { apiBlob, apiRequest, apiUpload, createResource, listAll, updateResource } from "../lib/api";
 import { Eye, Pencil, Trash2 } from "lucide-react";
 import { DataTable } from "../shared";
 
 type Building = {
-  id: string; name: string; type: string; category: string; categoryName: string;
+  id: string; recordId: string; organizationId: string; name: string; type: string; category: string; categoryName: string;
   address: string; latitude: string; longitude: string; status: string; electricity: string; water: string;
 };
 type Tenant = {
   id: number; name: string; type: string; status: string; floor: string; floorCode: string;
-  unit: string; unitCode: string; buildingId: string;
+  unit: string; unitCode: string; buildingId: string; raw: Record<string, any>;
 };
 type RentRow = {
   id: number; year: number; month: string; date: string; type: string; method: string;
   description: string; currency: string; total: number; paid: number; balance: number;
   posted?: boolean;
 };
+type TenantDocument = { id: number; name: string; type: string; title: string; updatedDate: string };
 
-const initialBuildings: Building[] = [
-  { id: "BLD000001", name: "South End", type: "Residential", category: "Gated Community", categoryName: "", address: "South End District", latitude: "3345.776", longitude: "4453.998", status: "Active", electricity: "", water: "" },
-  { id: "BLD000002", name: "West End", type: "Commercial", category: "Commercial", categoryName: "Office", address: "West End District", latitude: "", longitude: "", status: "Active", electricity: "", water: "" },
-];
-const initialTenants: Tenant[] = [
-  { id: 271, name: "Jacob Andrews", type: "Personal", status: "Active", floor: "1st Floor", floorCode: "FLR000250", unit: "F1", unitCode: "UNT000353", buildingId: "BLD000001" },
-  { id: 272, name: "kd sjkdsah", type: "Personal", status: "Active", floor: "Ground Floor", floorCode: "FLR000222", unit: "G1", unitCode: "UNT000304", buildingId: "BLD000001" },
-  { id: 273, name: "Suleman", type: "Personal", status: "InActive", floor: "Ground Floor", floorCode: "FLR000222", unit: "G1", unitCode: "UNT000304", buildingId: "BLD000001" },
-];
 const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 const inputClass = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100";
 const labelClass = "mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500";
 const cardClass = "rounded-2xl border border-slate-200 bg-white shadow-sm";
 
+function dateForInput(value: unknown): string {
+  const text = String(value ?? "").slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : "";
+}
+function databaseDate(value: string): string {
+  const iso = dateForInput(value);
+  if (!iso) throw new Error("Enter a valid date.");
+  return `${iso}T00:00:00`;
+}
+function tenantFromRow(row: Record<string, any>): Tenant {
+  return {
+    id: Number(row.TenantID),
+    name: String(row.Name ?? "Tenant"),
+    type: String(row.TenantType ?? row.Type ?? "Personal"),
+    status: String(row.Status ?? "Active"),
+    floor: String(row.FloorName ?? ""),
+    floorCode: String(row.FloorID ?? ""),
+    unit: String(row.UnitName ?? row.UnitNumber ?? row.UnitID ?? ""),
+    unitCode: String(row.UnitID ?? ""),
+    buildingId: String(row.BuildingID ?? ""),
+    raw: row,
+  };
+}
+function rentFromRow(row: Record<string, any>): RentRow {
+  const due = dateForInput(row.DueDate);
+  const [yearText, monthText] = due.split("-");
+  const total = Number(row.ExpectedAmount);
+  const paid = Number(row.PaidAmount);
+  return {
+    id: Number(row.ScheduleID),
+    year: Number(yearText),
+    month: months[Number(monthText) - 1] ?? "",
+    date: due,
+    type: String(row.ChargeType ?? ""),
+    method: String(row.PaymentMethod ?? "—"),
+    description: String(row.Description ?? ""),
+    currency: String(row.Currency ?? ""),
+    total,
+    paid,
+    balance: Number(row.Balance),
+    posted: String(row.Status).toLowerCase() === "paid",
+  };
+}
+
 function Field({ label, value, onChange, required, type = "text", disabled, options, placeholder }: {
   label: string; value?: string; onChange?: (v: string) => void; required?: boolean; type?: string;
-  disabled?: boolean; options?: string[]; placeholder?: string;
+  disabled?: boolean; options?: (string | { label: string; value: string })[]; placeholder?: string;
 }) {
   return <label className="block min-w-0">
     <span className={labelClass}>{label}{required && <span className="ml-1 text-rose-500">*</span>}</span>
     {options ? <select className={inputClass} value={value ?? ""} disabled={disabled} onChange={e => onChange?.(e.target.value)}>
-      {options.map(o => <option key={o}>{o}</option>)}
+      {options.map(o => typeof o === "string" ? <option key={o} value={o}>{o}</option> : <option key={o.value} value={o.value}>{o.label}</option>)}
     </select> : <input className={`${inputClass} ${disabled ? "bg-slate-100 text-slate-400" : ""}`} type={type} value={value ?? ""} placeholder={placeholder} disabled={disabled} onChange={e => onChange?.(e.target.value)} />}
   </label>;
 }
@@ -77,15 +115,32 @@ function IconButton({ children, onClick, tone = "success", title }: { children: 
 }
 
 export default function TenantsAndRentalsPage(_props: { query?: string; setQuery?: (v: string) => void } = {}) {
-  const [buildings, setBuildings] = useState(initialBuildings);
-  const [tenants, setTenants] = useState(initialTenants);
+  const [buildings, setBuildings] = useState<Building[]>([]);
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [unitRows, setUnitRows] = useState<Record<string, any>[]>([]);
+  const [floorRows, setFloorRows] = useState<Record<string, any>[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [leaseLoading, setLeaseLoading] = useState(false);
   const [apiError, setApiError] = useState("");
-  useEffect(() => { let live = true; (async () => { try {
-    const [bRows,tRows] = await Promise.all([listResource("buildings"), listResource("tenants")]);
-    if (!live) return;
-    if (bRows.length) setBuildings(bRows.map((r:any,i:number)=>({id:String(r.BuildingCode ?? r.BuildingID ?? r.ItemCode ?? i+1), name:String(r.BuildingName ?? r.Name ?? r.Description ?? "Building"), type:String(r.BuildingType ?? r.Type ?? ""), category:String(r.Category ?? ""), categoryName:String(r.CategoryName ?? ""), address:String(r.Address ?? r.Address1 ?? ""), latitude:String(r.Latitude ?? ""), longitude:String(r.Longitude ?? ""), status:String(r.Status ?? "Active"), electricity:String(r.ElectricityNumber ?? ""), water:String(r.WaterNumber ?? "")})));
-    if (tRows.length) setTenants(tRows.map((r:any,i:number)=>({id:Number(r.TenantID ?? r.ID ?? i+1), name:String(r.TenantName ?? r.Name ?? r.ContactName ?? "Tenant"), type:String(r.TenantType ?? r.Type ?? "Personal"), status:String(r.Status ?? "Active"), floor:String(r.FloorName ?? ""), floorCode:String(r.FloorID ?? ""), unit:String(r.UnitName ?? r.UnitNumber ?? ""), unitCode:String(r.UnitID ?? ""), buildingId:String(r.BuildingID ?? "")})));
-  } catch(e:any) { if(live) setApiError(e.message || "Could not load tenants/buildings from API."); } })(); return ()=>{live=false}; }, []);
+  const loadDirectory = async () => {
+    setLoading(true);
+    setApiError("");
+    try {
+    const [bRows,tRows,fRows,uRows] = await Promise.all([listAll<Record<string, any>>("buildings"), listAll<Record<string, any>>("tenants"), listAll<Record<string, any>>("floors"), listAll<Record<string, any>>("units")]);
+    setBuildings(bRows.map((r,i)=>({id:String(r.BuildingCode ?? r.BuildingID ?? r.ItemCode ?? i+1), recordId:String(r.BuildingID ?? ""), organizationId:String(r.Organization_OrganizationID ?? ""), name:String(r.BuildingName ?? r.Name ?? r.Description ?? "Building"), type:String(r.BuildingType ?? r.Type ?? ""), category:String(r.Category ?? ""), categoryName:String(r.CategoryName ?? ""), address:String(r.Address ?? r.Address1 ?? ""), latitude:String(r.Latitude ?? ""), longitude:String(r.Longitude ?? ""), status:String(r.Status ?? "Active"), electricity:String(r.ElectricityNumber ?? ""), water:String(r.WaterNumber ?? "")})));
+    const unitsById = new Map(uRows.map(unit => [String(unit.UnitID), unit]));
+    const floorsById = new Map(fRows.map(floor => [String(floor.FloorID), floor]));
+    setTenants(tRows.map(row => {
+      const unit = unitsById.get(String(row.UnitID));
+      const floor = floorsById.get(String(row.FloorID ?? unit?.Floor_FloorID));
+      return tenantFromRow({...row, UnitName: unit?.UnitName, FloorName: floor?.FloorName});
+    }));
+    setFloorRows(fRows);
+    setUnitRows(uRows);
+  } catch(e) { setApiError(e instanceof Error ? e.message : "Could not load tenants and buildings."); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { void loadDirectory(); }, []);
   const [selectedBuilding, setSelectedBuilding] = useState<Building | null>(null);
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
   const [tab, setTab] = useState<"Tenant" | "Other Details" | "Transactions">("Tenant");
@@ -93,71 +148,355 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   const [tenantSearch, setTenantSearch] = useState("");
   const [form, setForm] = useState<Record<string, string>>({});
   const [rentRows, setRentRows] = useState<RentRow[]>([]);
+  const [tenantLease, setTenantLease] = useState<Record<string, any> | null>(null);
   const [showRentModal, setShowRentModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [activeRentId, setActiveRentId] = useState<number | null>(null);
   const [toast, setToast] = useState("");
-  const [rentForm, setRentForm] = useState({ year: "2026", month: "OCT", date: "15/10/2026", paymentFor: "Monthly Rent", currency: "QAR", amount: "4500", payingAmount: "4500" });
-  const [paymentForm, setPaymentForm] = useState({ method: "Cheque", itemType: "", bank: "", debitCredit: "DR000001 - Monthly Rent", reference: "", date: "15/10/2026" });
-  const [schedule, setSchedule] = useState({ years: "1", months: "0", days: "0", start: "01/04/2026", end: "31/03/2027", status: "Active", noticePeriod: "1", noticeUnit: "Months", noticeDate: "03/03/2027", monthlyRent: "4500", method: "Cheque" });
-  const [paymentRows, setPaymentRows] = useState([{ id: 1, type: "Monthly Rent", description: "Monthly Rent", amount: "4500", date: "02/04/2026", method: "Cheque" }]);
-  const [attachments, setAttachments] = useState<{ name: string; type: string; title: string }[]>([]);
+  const [rentForm, setRentForm] = useState({ year: String(new Date().getUTCFullYear()), month: months[new Date().getUTCMonth()], date: new Date().toISOString().slice(0, 10), paymentFor: "Monthly Rent", currency: "QAR", amount: "", payingAmount: "0" });
+  const [paymentForm, setPaymentForm] = useState({ amount: "", method: "Cheque", itemType: "", bank: "", debitCredit: "Monthly Rent", reference: "", date: new Date().toISOString().slice(0, 10) });
+  const [schedule, setSchedule] = useState({ years: "", months: "", days: "", start: "", end: "", status: "Draft", noticePeriod: "", noticeUnit: "Months", noticeDate: "", monthlyRent: "", method: "Cheque", currency: "QAR", securityDeposit: "" });
+  const [attachments, setAttachments] = useState<TenantDocument[]>([]);
   const [attachmentTitle, setAttachmentTitle] = useState("");
   const [attachmentType, setAttachmentType] = useState("Identification");
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
 
   const filteredBuildings = useMemo(() => buildings.filter(b => `${b.id} ${b.name} ${b.type} ${b.category} ${b.status}`.toLowerCase().includes(buildingSearch.toLowerCase())), [buildings, buildingSearch]);
-  const filteredTenants = useMemo(() => tenants.filter(t => t.buildingId === selectedBuilding?.id && `${t.name} ${t.type} ${t.status} ${t.floor} ${t.unit}`.toLowerCase().includes(tenantSearch.toLowerCase())), [tenants, selectedBuilding, tenantSearch]);
+  const filteredTenants = useMemo(() => tenants.filter(t => t.buildingId === selectedBuilding?.recordId && `${t.name} ${t.type} ${t.status} ${t.floor} ${t.unit}`.toLowerCase().includes(tenantSearch.toLowerCase())), [tenants, selectedBuilding, tenantSearch]);
+  const availableUnits = useMemo(() => {
+    if (!selectedBuilding) return [];
+    const floorIds = new Set(floorRows.filter(f => String(f.Building_BuildingID ?? f.BuildingID) === selectedBuilding.recordId).map(f => String(f.FloorID)));
+    const occupiedIds = new Set(tenants.filter(t => t.id !== selectedTenant?.id && !["inactive", "vacated", "terminated", "closed"].includes(t.status.toLowerCase())).map(t => t.unitCode));
+    return unitRows.filter(u => floorIds.has(String(u.Floor_FloorID)) && !occupiedIds.has(String(u.UnitID)))
+      .map(u => ({label: `${String(u.UnitName ?? `Unit ${u.UnitID}`)}${u.UnitCode ? ` (${u.UnitCode})` : ""}`, value: String(u.UnitID)}));
+  }, [floorRows, unitRows, selectedBuilding, selectedTenant, tenants, form.unitId]);
 
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2800); };
   const updateForm = (key: string, value: string) => setForm(prev => ({ ...prev, [key]: value }));
+  const loadTenantLease = async (tenantId: number) => {
+    setLeaseLoading(true);
+    try {
+    const response = await apiRequest<{data: Record<string, any>[]}>(
+        `/workflows/leases/tenant?tenantId=${encodeURIComponent(String(tenantId))}`
+      );
+    const current = response.data.find(row => row.Status === "Active") ?? response.data[0] ?? null;
+    setTenantLease(current);
+    if (!current) {
+      setRentRows([]);
+      return;
+    }
+    setSchedule({
+      years: String(current.ContractTermYears ?? ""),
+      months: String(current.ContractTermMonths ?? ""),
+      days: String(current.ContractTermDays ?? ""),
+      start: dateForInput(current.StartDate),
+      end: dateForInput(current.EndDate),
+      status: String(current.Status),
+      noticePeriod: String(current.NoticePeriod ?? ""),
+      noticeUnit: String(current.NoticePeriodType ?? "Months"),
+      noticeDate: dateForInput(current.NoticeDate),
+      monthlyRent: String(current.MonthlyRent ?? ""),
+      method: String(current.PaymentMethod ?? "Cheque"),
+      currency: String(current.Currency ?? "QAR"),
+      securityDeposit: String(current.SecurityDeposit ?? ""),
+    });
+    const schedules = await apiRequest<{data: Record<string, any>[]}>(
+      `/workflows/leases/${current.LeaseID}/schedules`
+    );
+    setRentRows(schedules.data.map(rentFromRow));
+    } finally { setLeaseLoading(false); }
+  };
   const openTenant = (tenant: Tenant) => {
     setSelectedTenant(tenant); setTab("Tenant");
+    const row = tenant.raw;
     setForm({
-      organization: "Axiom", building: selectedBuilding?.name ?? "South End", buildingNumber: "8074", zone: "91", street: "187", address1: "", address2: "", city: "",
-      unit: tenant.unit, status: tenant.status === "InActive" ? "InActive" : "Active", type: tenant.type, tenantName: tenant.name, idType: "Identification (ID)", idNumber: "76534534231", idExpiry: "31/12/2026",
-      nationality: "Qatar", contactNo: "66654556", contactEmail: "jandrews@gmail.com", natureOfWork: "Employed", company: "", companyContact: "", rent: "Yes", utilities: "Personal", maintenance: "Active",
-      gender: "Male", dateOfBirth: "05/11/1997", maritalStatus: "Single", passportNo: "", passportExpiry: "", visaNo: "", visaExpiry: "",
-      referenceName: "", referenceAddress: "", referenceId: "", referencePhone: "", referenceCompany: "", referenceEmail: "", referenceComments: "",
-      previousBuilding: selectedBuilding?.name ?? "South End", previousAddress: "", previousStart: "", previousEnd: "", previousComments: "",
-      brokerName: "", brokerPaymentMethod: "Cheque", brokerId: "", brokerPayDate: "", brokerCost: "", brokerReference: "",
+      organization: "", building: selectedBuilding?.name ?? "", buildingNumber: "", zone: "", street: "", address1: "", address2: "", city: "",
+      unit: tenant.unit, unitId: tenant.unitCode, floorId: tenant.floorCode,
+      status: tenant.status, type: tenant.type, tenantName: tenant.name, idType: String(row.IDType ?? ""), idNumber: String(row.ID ?? ""), idExpiry: dateForInput(row.ExpiryDate),
+      nationality: "", contactNo: String(row.ContactNo ?? ""), contactEmail: String(row.ContactEmail ?? ""), natureOfWork: String(row.NatureOfEmployement ?? ""), company: String(row.EmployementOrganization ?? ""), companyContact: "", rent: row.IsRent ? "Yes" : "No", utilities: "", maintenance: "",
+      gender: "", dateOfBirth: "", maritalStatus: "", passportNo: "", passportExpiry: "", visaNo: "", visaExpiry: "",
+      referenceName: String(row.RefereeName ?? ""), referenceAddress: String(row.RefereeAddress ?? ""), referenceId: String(row.RefereeID ?? ""), referencePhone: String(row.RefereePhone ?? ""), referenceCompany: String(row.RefereeCompany ?? ""), referenceEmail: String(row.RefereeEmail ?? ""), referenceComments: String(row.RefereeComments ?? ""),
+      previousBuilding: "", previousAddress: "", previousStart: "", previousEnd: "", previousComments: "",
+      brokerName: String(row.BrokerName ?? ""), brokerPaymentMethod: String(row.BrokerPayMethod ?? "Cheque"), brokerId: String(row.BrokerID ?? ""), brokerPayDate: dateForInput(row.BrokerDate), brokerCost: String(row.BrokerCost ?? ""), brokerReference: String(row.BrokerReference ?? ""),
     });
-    setSchedule({ years: "1", months: "0", days: "0", start: "01/04/2026", end: "31/03/2027", status: "Active", noticePeriod: "1", noticeUnit: "Months", noticeDate: "03/03/2027", monthlyRent: "4500", method: "Cheque" });
-    setPaymentRows([{ id: 1, type: "Monthly Rent", description: "Monthly Rent", amount: "4500", date: "02/04/2026", method: "Cheque" }]);
-    setRentRows(Array.from({ length: 12 }, (_, i) => {
-      const d = new Date(2026, 3 + i, 2);
-      return { id: i + 1, year: d.getFullYear(), month: months[d.getMonth()], date: `02/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`, type: "Monthly Rent", method: "Cheque", description: "Monthly Rent", currency: "QAR", total: 4500, paid: i < 2 ? 4500 : 0, balance: i < 2 ? 0 : 4500, posted: i < 2 };
-    }));
+    setTenantLease(null);
+    setSchedule({years:"",months:"",days:"",start:"",end:"",status:"Draft",noticePeriod:"",noticeUnit:"Months",noticeDate:"",monthlyRent:"",method:"Cheque",currency:"QAR",securityDeposit:""});
+    setRentRows([]);
     setAttachments([]);
+    if (tenant.id > 0) {
+      void loadTenantLease(tenant.id).catch(e => notify(`Could not load tenant lease: ${e instanceof Error ? e.message : "request failed"}`));
+      void apiRequest<{data: Record<string, any>[]}>(`/tenant-files?tenantId=${tenant.id}`)
+        .then(response => setAttachments(response.data.map(row => ({
+          id: Number(row.ID),
+          name: String(row.Name ?? ""),
+          type: ({1:"Identification",2:"Contract",3:"Receipt",4:"Other"} as Record<number,string>)[Number(row.TypeID)] ?? "Other",
+          title: String(row.Title ?? row.Name ?? ""),
+          updatedDate: dateForInput(row.UpdatedDate),
+        }))))
+        .catch(e => notify(`Could not load tenant documents: ${e instanceof Error ? e.message : "request failed"}`));
+    }
   };
-  const saveTenant = async () => {
-    if (!form.tenantName?.trim()) { notify("Please enter a tenant name."); return; }
-    const payload:any = { TenantName: form.tenantName, TenantType: form.type || "Personal", Status: form.status || "Active", UnitID: form.unitCode || "", BuildingID: form.buildingId || "" };
+  const startNewTenant = () => {
+    const tenant: Tenant = {id: 0, name: "New Tenant", type: "Personal", status: "Active", floor: "", floorCode: "", unit: "", unitCode: "", buildingId: selectedBuilding?.recordId ?? "", raw: {}};
+    openTenant(tenant);
+    const firstUnit = availableUnits[0];
+    if (firstUnit) {
+      const unit = unitRows.find(row => String(row.UnitID) === firstUnit.value);
+      setForm(prev => ({...prev, unitId: firstUnit.value, unit: firstUnit.label, floorId: String(unit?.Floor_FloorID ?? "")}));
+    }
+  };
+  const saveTenant = async (): Promise<Tenant | null> => {
+    if (!selectedBuilding?.recordId || !form.tenantName?.trim() || !form.idType?.trim() || !form.idNumber?.trim() || !form.idExpiry || !form.contactEmail?.trim() || !form.unitId) {
+      notify("Complete the required tenant identity, contact, and unit fields.");
+      return null;
+    }
     try {
-      if (selectedTenant) await updateResource("tenants", selectedTenant.id, payload); else await createResource("tenants", payload);
-      const rows = await listResource("tenants");
-      setTenants(rows.map((r:any,i:number)=>({id:Number(r.TenantID ?? r.ID ?? i+1),name:String(r.TenantName ?? r.Name ?? "Tenant"),type:String(r.TenantType ?? r.Type ?? "Personal"),status:String(r.Status ?? "Active"),floor:String(r.FloorName ?? ""),floorCode:String(r.FloorID ?? ""),unit:String(r.UnitName ?? r.UnitNumber ?? ""),unitCode:String(r.UnitID ?? ""),buildingId:String(r.BuildingID ?? "")})));
+      const payload = {
+        OrganizationID: Number(selectedBuilding.organizationId),
+        BuildingID: Number(selectedBuilding.recordId),
+        FloorID: form.floorId ? Number(form.floorId) : null,
+        UnitID: Number(form.unitId),
+        Type: form.type || "Personal",
+        TenantType: form.type || "Personal",
+        Status: form.status || "Active",
+        ID: form.idNumber.trim(),
+        IDType: form.idType,
+        Name: form.tenantName.trim(),
+        IDRegistration: form.idNumber.trim(),
+        ExpiryDate: databaseDate(form.idExpiry),
+        ContactNo: form.contactNo || null,
+        ContactEmail: form.contactEmail.trim(),
+        NatureOfEmployement: form.natureOfWork || null,
+        EmployementOrganization: form.company || null,
+        ContractTermYears: schedule.years ? Number(schedule.years) : null,
+        ContractTermMonths: schedule.months ? Number(schedule.months) : null,
+        ContractTermDays: schedule.days ? Number(schedule.days) : null,
+        LDStartDate: schedule.start ? databaseDate(schedule.start) : null,
+        LDEndDate: schedule.end ? databaseDate(schedule.end) : null,
+        LDNoticePeriod: schedule.noticePeriod || null,
+        LDNoticeDate: schedule.noticeDate ? databaseDate(schedule.noticeDate) : null,
+        LDLeaseAmount: schedule.monthlyRent || null,
+        LDPayMethod: schedule.method || null,
+        RefereeName: form.referenceName || null,
+        RefereeAddress: form.referenceAddress || null,
+        RefereeID: form.referenceId || null,
+        RefereePhone: form.referencePhone || null,
+        RefereeCompany: form.referenceCompany || null,
+        RefereeEmail: form.referenceEmail || null,
+        RefereeComments: form.referenceComments || null,
+        BrokerName: form.brokerName || null,
+        BrokerID: form.brokerId || null,
+        BrokerCost: form.brokerCost || null,
+        BrokerPayMethod: form.brokerPaymentMethod || null,
+        BrokerDate: form.brokerPayDate ? databaseDate(form.brokerPayDate) : null,
+        BrokerReference: form.brokerReference || null,
+        IsRent: form.rent === "Yes" ? 1 : 0,
+      };
+      const saved = selectedTenant?.id
+        ? await updateResource<Record<string, any>>("tenants", selectedTenant.id, payload)
+        : await createResource<Record<string, any>>("tenants", payload);
+      const tenant = tenantFromRow(saved);
+      setTenants(prev => prev.some(t => t.id === tenant.id) ? prev.map(t => t.id === tenant.id ? tenant : t) : [...prev, tenant]);
+      setSelectedTenant(tenant);
       notify("Tenant saved to backend.");
-    } catch(e:any) { notify(`Tenant API error: ${e.message}`); }
+      return tenant;
+    } catch(e) { notify(`Tenant API error: ${e instanceof Error ? e.message : "request failed"}`); return null; }
   };
-  const addRental = () => {
-    const amount = Number(rentForm.amount) || 0;
-    const paid = Number(rentForm.payingAmount) || 0;
-    setRentRows(prev => [...prev, { id: Math.max(0, ...prev.map(r => r.id)) + 1, year: Number(rentForm.year), month: rentForm.month, date: rentForm.date, type: rentForm.paymentFor, method: "Cheque", description: rentForm.paymentFor, currency: rentForm.currency, total: amount, paid, balance: Math.max(0, amount - paid), posted: paid >= amount }]);
-    setShowRentModal(false); notify("Rental added to this page.");
+  const saveTenantLease = async (tenant: Tenant): Promise<Record<string, any> | null> => {
+    if (leaseLoading) throw new Error("Wait for the current lease to finish loading.");
+    if (!schedule.start || !schedule.end || !schedule.monthlyRent) return null;
+    if (Number(schedule.monthlyRent) <= 0) throw new Error("Monthly rent must be greater than zero.");
+    const body = {
+      TenantID: tenant.id,
+      Status: schedule.status,
+      StartDate: dateForInput(schedule.start),
+      EndDate: dateForInput(schedule.end),
+      NoticePeriod: schedule.noticePeriod ? Number(schedule.noticePeriod) : null,
+      NoticePeriodType: schedule.noticeUnit,
+      NoticeDate: schedule.noticeDate ? dateForInput(schedule.noticeDate) : null,
+      MonthlyRent: Number(schedule.monthlyRent),
+      Currency: schedule.currency,
+      SecurityDeposit: Number(schedule.securityDeposit || 0),
+      PaymentMethod: schedule.method,
+    };
+    const sameAsCurrent = tenantLease
+      && tenantLease.Status === body.Status
+      && dateForInput(tenantLease.StartDate) === body.StartDate
+      && dateForInput(tenantLease.EndDate) === body.EndDate
+      && Number(tenantLease.MonthlyRent) === body.MonthlyRent
+      && String(tenantLease.Currency) === body.Currency
+      && Number(tenantLease.SecurityDeposit) === body.SecurityDeposit
+      && String(tenantLease.PaymentMethod ?? "") === body.PaymentMethod;
+    if (sameAsCurrent) return tenantLease;
+    const result = await apiRequest<{data: Record<string, any>}>(
+      tenantLease
+        ? `/workflows/leases/${tenantLease.LeaseID}`
+        : "/workflows/leases/tenant",
+      {method: tenantLease ? "PUT" : "POST", body: JSON.stringify(body)}
+    );
+    setTenantLease(result.data);
+    return result.data;
   };
-  const postPayment = () => {
-    setRentRows(prev => prev.map(r => r.id === activeRentId ? { ...r, paid: r.total, balance: 0, posted: true, method: paymentForm.method } : r));
-    setShowPaymentModal(false); notify("Payment posted locally.");
+  const saveAll = async () => {
+    const tenant = await saveTenant();
+    if (!tenant) return;
+    try {
+      const lease = await saveTenantLease(tenant);
+      if (lease) notify("Tenant and lease saved.");
+    } catch (e) { notify(`Tenant saved, but lease was not saved: ${e instanceof Error ? e.message : "request failed"}`); }
   };
-  const uploadAttachment = () => {
+  const addRental = async () => {
+    if (!tenantLease) { notify("Save the tenant lease before adding a charge."); return; }
+    try {
+      const dueDate = dateForInput(rentForm.date);
+      if (!dueDate) throw new Error("Enter a valid due date.");
+      const amount = Number(rentForm.amount);
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error("Charge amount must be greater than zero.");
+      const editing = activeRentId !== null;
+      await apiRequest<{data: Record<string, any>}>(
+        editing ? `/workflows/schedules/${activeRentId}` : `/workflows/leases/${tenantLease.LeaseID}/schedules`,
+        {method: editing ? "PUT" : "POST", body: JSON.stringify({
+          ChargeType: rentForm.paymentFor,
+          Description: rentForm.paymentFor,
+          DueDate: dueDate,
+          ExpectedAmount: amount,
+          Currency: rentForm.currency,
+          InitialPayment: editing ? 0 : Number(rentForm.payingAmount || 0),
+          PaymentDate: dueDate,
+          PaymentMethod: schedule.method,
+        })}
+      );
+      const rows = await apiRequest<{data: Record<string, any>[]}>(`/workflows/leases/${tenantLease.LeaseID}/schedules`);
+      setRentRows(rows.data.map(rentFromRow));
+      setShowRentModal(false);
+      setActiveRentId(null);
+      notify("Rental charge saved.");
+    } catch (e) { notify(`Could not save rental charge: ${e instanceof Error ? e.message : "request failed"}`); }
+  };
+  const postPayment = async () => {
+    if (!activeRentId) return;
+    try {
+      const amount = Number(paymentForm.amount);
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error("Enter a payment amount greater than zero.");
+      await apiRequest(`/workflows/schedules/${activeRentId}/payments`, {
+        method: "POST",
+        body: JSON.stringify({Amount: amount, PaymentDate: dateForInput(paymentForm.date), PaymentMethod: paymentForm.method, BankAccount: paymentForm.bank || null, DebitCreditItem: paymentForm.debitCredit || null, Reference: paymentForm.reference || null}),
+      });
+      if (tenantLease) {
+        const rows = await apiRequest<{data: Record<string, any>[]}>(`/workflows/leases/${tenantLease.LeaseID}/schedules`);
+        setRentRows(rows.data.map(rentFromRow));
+      }
+      setShowPaymentModal(false);
+      notify("Payment recorded.");
+    } catch (e) { notify(`Could not record payment: ${e instanceof Error ? e.message : "request failed"}`); }
+  };
+  const generateRentSchedule = async () => {
+    const tenant = await saveTenant();
+    if (!tenant) return;
+    try {
+      const lease = await saveTenantLease(tenant);
+      if (!lease) throw new Error("Enter the lease dates and monthly rent, then save the lease.");
+      const preview = await apiRequest<{data: {count: number; total: number; currency: string}}>(
+        `/workflows/leases/${lease.LeaseID}/schedules/generate`,
+        {method: "POST", body: JSON.stringify({preview: true})}
+      );
+      if (!window.confirm(`Generate ${preview.data.count} monthly rent rows totalling ${preview.data.currency} ${preview.data.total.toFixed(2)}?`)) return;
+      await apiRequest(`/workflows/leases/${lease.LeaseID}/schedules/generate`, {method: "POST", body: JSON.stringify({})});
+      const rows = await apiRequest<{data: Record<string, any>[]}>(`/workflows/leases/${lease.LeaseID}/schedules`);
+      setRentRows(rows.data.map(rentFromRow));
+      notify(`${preview.data.count} monthly rent rows generated.`);
+    } catch (e) { notify(`Could not generate rent schedule: ${e instanceof Error ? e.message : "request failed"}`); }
+  };
+  const renewLease = () => {
+    if (!tenantLease) { notify("Save a current lease before creating a renewal."); return; }
+    const nextStart = new Date(`${dateForInput(tenantLease.EndDate)}T00:00:00Z`);
+    nextStart.setUTCDate(nextStart.getUTCDate() + 1);
+    const nextEnd = new Date(nextStart);
+    nextEnd.setUTCFullYear(nextEnd.getUTCFullYear() + 1);
+    setTenantLease(null);
+    setSchedule(prev => ({...prev, start: nextStart.toISOString().slice(0, 10), end: nextEnd.toISOString().slice(0, 10), status: "Draft"}));
+    notify("Renewal draft prepared. Save the tenant to create the next lease version.");
+  };
+  const closeOutTenant = async () => {
+    if (!tenantLease) { notify("There is no saved lease to close."); return; }
+    const reason = window.prompt("Enter the reason for closing this lease:");
+    if (!reason?.trim()) return;
+    try {
+      await apiRequest(`/workflows/leases/${tenantLease.LeaseID}/close-out`, {
+        method: "POST",
+        body: JSON.stringify({ClosureDate: new Date().toISOString().slice(0, 10), ClosureReason: reason.trim(), FinalLines: []}),
+      });
+      setTenantLease({...tenantLease, Status: "Closing"});
+      notify("Close-out started. Outstanding items must be settled before completion.");
+    } catch (e) { notify(`Could not start close-out: ${e instanceof Error ? e.message : "request failed"}`); }
+  };
+  const completeCloseOut = async () => {
+    if (!tenantLease) return;
+    try {
+      await apiRequest(`/workflows/leases/${tenantLease.LeaseID}/complete-close-out`, {method: "POST", body: JSON.stringify({})});
+      setTenantLease({...tenantLease, Status: "Closed"});
+      setForm(prev => ({...prev, status: "InActive"}));
+      setTenants(prev => prev.map(item => item.id === selectedTenant?.id ? {...item, status: "Inactive", raw: {...item.raw, Status: "Inactive"}} : item));
+      notify("Tenant lease closed.");
+    } catch (e) { notify(`Could not complete close-out: ${e instanceof Error ? e.message : "request failed"}`); }
+  };
+  const deleteRental = async (scheduleId: number) => {
+    if (!window.confirm("Delete this unpaid schedule line? Its history will be retained.")) return;
+    try {
+      await apiRequest(`/workflows/schedules/${scheduleId}`, {method: "DELETE"});
+      if (tenantLease) {
+        const rows = await apiRequest<{data: Record<string, any>[]}>(`/workflows/leases/${tenantLease.LeaseID}/schedules`);
+        setRentRows(rows.data.map(rentFromRow));
+      }
+      notify("Unpaid schedule line deleted.");
+    } catch (e) { notify(`Could not delete schedule line: ${e instanceof Error ? e.message : "request failed"}`); }
+  };
+  const uploadAttachment = async () => {
     if (!attachmentFile) { notify("Choose a file first."); return; }
-    setAttachments(prev => [...prev, { name: attachmentFile.name, title: attachmentTitle || attachmentFile.name, type: attachmentType }]);
-    setAttachmentFile(null); setAttachmentTitle(""); notify("Attachment added to the page.");
+    const tenant = selectedTenant?.id ? selectedTenant : await saveTenant();
+    if (!tenant) return;
+    try {
+      const body = new FormData();
+      body.append("tenantId", String(tenant.id));
+      body.append("type", attachmentType);
+      body.append("title", attachmentTitle || attachmentFile.name);
+      body.append("file", attachmentFile);
+      const result = await apiUpload<{data: Record<string, any>}>("/tenant-files", body);
+      const row = result.data;
+      setAttachments(prev => [{
+        id: Number(row.ID),
+        name: String(row.Name ?? attachmentFile.name),
+        type: attachmentType,
+        title: String(row.Title ?? attachmentTitle ?? attachmentFile.name),
+        updatedDate: dateForInput(row.UpdatedDate),
+      }, ...prev]);
+      setAttachmentFile(null);
+      setAttachmentTitle("");
+      notify("Tenant document uploaded.");
+    } catch (e) { notify(`Tenant document upload failed: ${e instanceof Error ? e.message : "request failed"}`); }
   };
-  const showForm = (key: string, label: string, required = false, options?: string[], disabled = false) => <Field label={label} value={form[key] ?? ""} onChange={v => updateForm(key, v)} required={required} options={options} disabled={disabled} />;
-  const showSchedule = (key: keyof typeof schedule, label: string, options?: string[]) => <Field label={label} value={schedule[key]} onChange={v => setSchedule(p => ({ ...p, [key]: v }))} options={options} />;
+  const removeAttachment = async (documentId: number) => {
+    if (!window.confirm("Remove this tenant document? The deletion will be recorded in history.")) return;
+    try {
+      await apiRequest(`/tenant-files/${documentId}`, {method: "DELETE"});
+      setAttachments(prev => prev.filter(document => document.id !== documentId));
+      notify("Tenant document removed.");
+    } catch (e) { notify(`Could not remove tenant document: ${e instanceof Error ? e.message : "request failed"}`); }
+  };
+  const downloadAttachment = async (document: TenantDocument) => {
+    try {
+      const blob = await apiBlob(`/tenant-files/${document.id}/download`);
+      const url = URL.createObjectURL(blob);
+      const link = window.document.createElement("a");
+      link.href = url;
+      link.download = document.name;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) { notify(`Could not download tenant document: ${e instanceof Error ? e.message : "request failed"}`); }
+  };
+  const showForm = (key: string, label: string, required = false, options?: (string | {label: string; value: string})[], disabled = false) => <Field label={label} value={form[key] ?? ""} onChange={v => updateForm(key, v)} required={required} options={options} disabled={disabled} />;
+  const showSchedule = (key: keyof typeof schedule, label: string, options?: string[], type = "text") => <Field label={label} type={type} value={schedule[key]} onChange={v => setSchedule(p => ({ ...p, [key]: v }))} options={options} />;
 
   return <div className="min-h-screen bg-slate-100 text-slate-800">
     {apiError && <div role="alert" className="m-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">Backend: {apiError}</div>}
@@ -174,16 +513,16 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
           <div className="flex gap-3"><div className="rounded-xl border border-slate-200 bg-white px-4 py-3"><div className="text-xs text-slate-500">Buildings</div><div className="text-xl font-bold">{buildings.length}</div></div><div className="rounded-xl border border-slate-200 bg-white px-4 py-3"><div className="text-xs text-slate-500">Tenants</div><div className="text-xl font-bold">{tenants.length}</div></div></div>
         </div>
         <div className={cardClass}>
-          <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-semibold text-slate-800">Buildings</h2><p className="mt-1 text-xs text-slate-500">Select a building code to open its tenant list.</p></div></div>
-          <DataTable data={filteredBuildings} columns={[{key:'id',label:'Building',render:(val,row)=>(<button className="font-semibold text-sky-700 underline-offset-4 hover:underline" onClick={()=>{setSelectedBuilding(row);setTenantSearch("")}}>{val}</button>)},{key:'name',label:'Building Name'},{key:'type',label:'Building Type'},{key:'category',label:'Category'},{key:'categoryName',label:'Category Name',render:(val)=>val||'—'},{key:'address',label:'Address',render:(val)=>val||'—'},{key:'latitude',label:'Latitude',render:(val)=>val||'—'},{key:'longitude',label:'Longitude',render:(val)=>val||'—'},{key:'status',label:'Status',render:(val)=>(<span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">{val}</span>)},{key:'electricity',label:'Electricity Number',render:(val)=>val||'—'},{key:'water',label:'Water Number',render:(val)=>val||'—'}]} pageSize={25} emptyMessage="No buildings found" onRowClick={(row)=>{setSelectedBuilding(row);setTenantSearch("")}}/>
+          <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-semibold text-slate-800">Buildings</h2><p className="mt-1 text-xs text-slate-500">Select a building code to open its tenant list.</p></div><div className="flex gap-2"><input className={`${inputClass} sm:max-w-xs`} placeholder="Search buildings..." value={buildingSearch} onChange={e => setBuildingSearch(e.target.value)}/><Button tone="light" onClick={() => void loadDirectory()}>Refresh</Button></div></div>
+          {loading ? <p className="p-5 text-sm text-slate-500">Loading buildings and tenants…</p> : <DataTable data={filteredBuildings} columns={[{key:'id',label:'Building',render:(val,row)=>(<button className="font-semibold text-sky-700 underline-offset-4 hover:underline" onClick={()=>{setSelectedBuilding(row);setTenantSearch("")}}>{val}</button>)},{key:'name',label:'Building Name'},{key:'type',label:'Building Type'},{key:'category',label:'Category'},{key:'categoryName',label:'Category Name',render:(val)=>val||'—'},{key:'address',label:'Address',render:(val)=>val||'—'},{key:'latitude',label:'Latitude',render:(val)=>val||'—'},{key:'longitude',label:'Longitude',render:(val)=>val||'—'},{key:'status',label:'Status',render:(val)=>(<span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">{val}</span>)},{key:'electricity',label:'Electricity Number',render:(val)=>val||'—'},{key:'water',label:'Water Number',render:(val)=>val||'—'}]} pageSize={25} emptyMessage="No buildings found" onRowClick={(row)=>{setSelectedBuilding(row);setTenantSearch("")}}/>}
         </div>
       </> : !selectedTenant ? <>
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-4"><div><button onClick={() => setSelectedBuilding(null)} className="mb-3 text-sm font-semibold text-sky-700 hover:underline">← All buildings</button><h1 className="text-2xl font-bold text-slate-900">Tenants</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} <span className="mx-2">•</span>{selectedBuilding.id}</p></div><Button onClick={() => { const t: Tenant = { id: Date.now(), name: "New Tenant", type: "Personal", status: "Active", floor: "Ground Floor", floorCode: "FLR000222", unit: "G1", unitCode: "UNT000304", buildingId: selectedBuilding.id }; setTenants(p => [...p, t]); openTenant(t); }}>＋ Create New</Button></div>
-        <div className={cardClass}><div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-semibold">Tenant directory</h2><p className="mt-1 text-xs text-slate-500">Click a tenant name to open the tenant setup tabs.</p></div></div>
-          <DataTable data={filteredTenants} columns={[{key:'name',label:'Tenant Name',render:(val,row)=>(<button className="font-semibold text-sky-700 hover:underline" onClick={()=>openTenant(row)}>{val}</button>)},{key:'type',label:'Tenant Type'},{key:'status',label:'Status',render:(val)=>(<span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${val === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{val}</span>)},{key:'floor',label:'Floor Name'},{key:'floorCode',label:'Floor Code'},{key:'unit',label:'Unit'},{key:'unitCode',label:'Unit Code'}]} pageSize={25} emptyMessage="No tenants found" onRowClick={(row)=>openTenant(row)}/>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-4"><div><button onClick={() => setSelectedBuilding(null)} className="mb-3 text-sm font-semibold text-sky-700 hover:underline">← All buildings</button><h1 className="text-2xl font-bold text-slate-900">Tenants</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} <span className="mx-2">•</span>{selectedBuilding.id}</p></div><Button onClick={startNewTenant}>＋ Create New</Button></div>
+        <div className={cardClass}><div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-semibold">Tenant directory</h2><p className="mt-1 text-xs text-slate-500">Click a tenant name to open the tenant setup tabs.</p></div><div className="flex gap-2"><input className={`${inputClass} sm:max-w-xs`} placeholder="Search tenants..." value={tenantSearch} onChange={e => setTenantSearch(e.target.value)}/><Button tone="light" onClick={() => void loadDirectory()}>Refresh</Button></div></div>
+          {loading ? <p className="p-5 text-sm text-slate-500">Loading tenants…</p> : <DataTable data={filteredTenants} columns={[{key:'name',label:'Tenant Name',render:(val,row)=>(<button className="font-semibold text-sky-700 hover:underline" onClick={()=>openTenant(row)}>{val}</button>)},{key:'type',label:'Tenant Type'},{key:'status',label:'Status',render:(val)=>(<span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${val === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{val}</span>)},{key:'floor',label:'Floor Name'},{key:'floorCode',label:'Floor Code'},{key:'unit',label:'Unit'},{key:'unitCode',label:'Unit Code'}]} pageSize={25} emptyMessage="No tenants found" onRowClick={(row)=>openTenant(row)}/>}
         </div>
       </> : <>
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><button onClick={() => setSelectedTenant(null)} className="mb-2 text-sm font-semibold text-sky-700 hover:underline">← Back to tenants</button><h1 className="text-2xl font-bold text-slate-900">{selectedTenant.name}</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} / {selectedTenant.floor} / Unit {selectedTenant.unit}</p></div><div className="flex gap-2"><Button tone="light" onClick={() => { setSelectedTenant(null); }}>Close</Button><Button onClick={saveTenant}>Save changes</Button></div></div>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><button onClick={() => setSelectedTenant(null)} className="mb-2 text-sm font-semibold text-sky-700 hover:underline">← Back to tenants</button><h1 className="text-2xl font-bold text-slate-900">{selectedTenant.name}</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} / {selectedTenant.floor} / Unit {selectedTenant.unit}</p></div><div className="flex gap-2"><Button tone="light" onClick={() => { setSelectedTenant(null); }}>Close</Button><Button onClick={saveAll}>Save changes</Button></div></div>
         <div className="mb-5 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
           {(["Tenant", "Other Details", "Transactions"] as const).map(t => <button key={t} onClick={() => setTab(t)} className={`rounded-lg px-5 py-3 text-sm font-semibold transition ${tab === t ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"}`}>{t}</button>)}
         </div>
@@ -191,15 +530,19 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
         {tab === "Tenant" && <div className="space-y-5">
           <Section title="Building">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {showForm("organization", "Organization", true, ["Axiom", "CityApp"])}
-              {showForm("building", "Building", true, buildings.map(b => b.name))}
+              <Field label="Organization ID" value={selectedBuilding.organizationId} disabled/>
+              <Field label="Building" value={selectedBuilding.name} disabled/>
               {showForm("buildingNumber", "Building Number", false, undefined, true)}
               {showForm("zone", "Zone", false, undefined, true)}
               {showForm("street", "Street", false, undefined, true)}
               {showForm("address1", "Address 1")}
               {showForm("address2", "Address 2")}
               {showForm("city", "City")}
-              {showForm("unit", "Unit", true, ["F1", "G1", "F2", "G2"])}
+              <Field label="Floor ID" value={form.floorId ?? ""} disabled/>
+              <Field label="Unit" value={form.unitId ?? ""} required options={availableUnits} onChange={value => {
+                const unit = unitRows.find(row => String(row.UnitID) === value);
+                setForm(prev => ({...prev, unitId: value, unit: String(unit?.UnitName ?? value), floorId: String(unit?.Floor_FloorID ?? "")}));
+              }}/>
             </div>
           </Section>
           <Section title="Tenant Details">
@@ -209,7 +552,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
               {showForm("tenantName", "Tenant Name", true)}
               {showForm("idType", "ID Type", true, ["Identification (ID)", "Passport", "Residence Permit"])}
               {showForm("idNumber", "ID / Reg Number", true)}
-              {showForm("idExpiry", "ID Expiry Date", true)}
+              <Field label="ID Expiry Date" type="date" value={form.idExpiry ?? ""} onChange={v => updateForm("idExpiry", v)} required/>
               {showForm("gender", "Gender", false, ["Male", "Female", "Other"])}
               {showForm("dateOfBirth", "Date of Birth")}
               {showForm("maritalStatus", "Marital Status", false, ["Single", "Married", "Divorced", "Widowed"])}
@@ -229,16 +572,21 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
               {showSchedule("years", "Contract Term — Years")}
               {showSchedule("months", "Contract Term — Months")}
               {showSchedule("days", "Contract Term — Days")}
-              {showSchedule("start", "Start Date")}
-              {showSchedule("end", "End Date")}
-              {showSchedule("status", "Rent Status", ["Active", "Pending", "Expired", "Closed"])}
+              {showSchedule("start", "Start Date", undefined, "date")}
+              {showSchedule("end", "End Date", undefined, "date")}
+              {showSchedule("monthlyRent", "Monthly Rent")}
+              {showSchedule("currency", "Currency", ["QAR", "INR", "USD", "AED"])}
+              {showSchedule("securityDeposit", "Security Deposit")}
+              {showSchedule("method", "Payment Method", ["Bank Transfer", "Cash", "Online", "Credit Card", "Debit Card", "Cheque"])}
+              {showSchedule("status", "Lease Status", ["Draft", "Active", "Inactive", "Expired", "Closed"])}
               {showSchedule("noticePeriod", "Notice Period")}
               {showSchedule("noticeUnit", "Notice Period Unit", ["Days", "Months", "Years"])}
-              {showSchedule("noticeDate", "Notice Date")}
+              {showSchedule("noticeDate", "Notice Date", undefined, "date")}
             </div>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h4 className="font-semibold text-slate-700">Rental payment schedule</h4><div className="flex gap-2"><Button tone="light" onClick={() => setPaymentRows(p => [...p, { id: Date.now(), type: "Monthly Rent", description: "Monthly Rent", amount: "4500", date: "02/05/2026", method: "Cheque" }])}>＋ Add row</Button><Button tone="light" onClick={() => notify("Schedule refreshed.")}>↻ Refresh</Button></div></div>
-            <SimpleTable headers={["Type", "Description", "Amount", "Pay Date", "Payment Method", ""]}>
-              {paymentRows.map((r, i) => <tr key={r.id}><td className="min-w-40 px-3 py-2"><select className={inputClass} value={r.type} onChange={e => setPaymentRows(p => p.map(x => x.id === r.id ? { ...x, type: e.target.value } : x))}><option>Monthly Rent</option><option>Security Deposit</option><option>Utilities</option><option>Other</option></select></td><td className="min-w-40 px-3 py-2"><input className={inputClass} value={r.description} onChange={e => setPaymentRows(p => p.map(x => x.id === r.id ? { ...x, description: e.target.value } : x))} /></td><td className="min-w-28 px-3 py-2"><input className={inputClass} value={r.amount} onChange={e => setPaymentRows(p => p.map(x => x.id === r.id ? { ...x, amount: e.target.value } : x))} /></td><td className="min-w-36 px-3 py-2"><input className={inputClass} value={r.date} onChange={e => setPaymentRows(p => p.map(x => x.id === r.id ? { ...x, date: e.target.value } : x))} /></td><td className="min-w-36 px-3 py-2"><select className={inputClass} value={r.method} onChange={e => setPaymentRows(p => p.map(x => x.id === r.id ? { ...x, method: e.target.value } : x))}><option>Cheque</option><option>Cash</option><option>Bank Transfer</option><option>Card</option></select></td><td className="px-3 py-2"><Button tone="danger" onClick={() => setPaymentRows(p => p.filter(x => x.id !== r.id))}>−</Button></td></tr>)}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h4 className="font-semibold text-slate-700">Rental payment schedule</h4><Button tone="light" onClick={() => tenantLease ? void loadTenantLease(selectedTenant.id) : notify("Save a lease before refreshing its schedule.")}>↻ Refresh</Button></div>
+            <SimpleTable headers={["Type", "Description", "Amount", "Pay Date", "Paid", "Balance", "Status"]}>
+              {rentRows.map(r => <tr key={r.id}><td className="px-3 py-2">{r.type}</td><td className="px-3 py-2">{r.description}</td><td className="px-3 py-2">{r.currency} {r.total.toLocaleString()}</td><td className="px-3 py-2">{r.date}</td><td className="px-3 py-2">{r.paid.toLocaleString()}</td><td className="px-3 py-2">{r.balance.toLocaleString()}</td><td className="px-3 py-2">{r.posted ? "Paid" : r.paid > 0 ? "Partially Paid" : "Pending"}</td></tr>)}
+              {rentRows.length === 0 && <tr><td className="px-3 py-3 text-slate-500" colSpan={7}>No persisted schedule rows.</td></tr>}
             </SimpleTable>
             <div className="mt-6 grid gap-5 lg:grid-cols-2">
               <div className="rounded-xl border border-dashed border-slate-300 p-4">
@@ -246,11 +594,11 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
                 <div className="grid gap-3 sm:grid-cols-2"><Field label="Type" value={attachmentType} onChange={setAttachmentType} options={["Identification", "Contract", "Receipt", "Other"]}/><Field label="Title" value={attachmentTitle} onChange={setAttachmentTitle}/></div>
                 <label className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center hover:border-sky-400"><span className="text-2xl text-slate-400">⇧</span><span className="mt-2 text-sm font-medium text-slate-600">{attachmentFile ? attachmentFile.name : "Drag and drop a file or click to browse"}</span><input type="file" className="hidden" onChange={e => setAttachmentFile(e.target.files?.[0] ?? null)} /></label>
                 <Button onClick={uploadAttachment} >Upload</Button>
-                {attachments.length > 0 && <div className="mt-3 space-y-2">{attachments.map((a, i) => <div key={i} className="flex items-center justify-between rounded-lg bg-slate-50 p-2 text-xs"><span>{a.title} <span className="text-slate-400">({a.type})</span></span><button className="text-rose-600" onClick={() => setAttachments(p => p.filter((_, j) => i !== j))}>Remove</button></div>)}</div>}
+                {attachments.length > 0 && <div className="mt-3 space-y-2">{attachments.map(document => <div key={document.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-2 text-xs"><span>{document.title} <span className="text-slate-400">({document.type})</span></span><div className="flex gap-3"><button className="text-sky-700" onClick={() => void downloadAttachment(document)}>Download</button><button className="text-rose-600" onClick={() => void removeAttachment(document.id)}>Remove</button></div></div>)}</div>}
               </div>
               <div className="rounded-xl border border-slate-200 p-4">
-                <h4 className="mb-4 font-semibold text-slate-700">Rent actions</h4><p className="mb-4 text-sm leading-6 text-slate-500">Generate the rent schedule for the contract period or create a rental contract document. This UI demo keeps changes in page state only.</p>
-                <div className="flex flex-wrap gap-2"><Button tone="success" onClick={() => { setRentRows(Array.from({ length: 12 }, (_, i) => { const d = new Date(2026, 3 + i, 2); return { id: i + 1, year: d.getFullYear(), month: months[d.getMonth()], date: `02/${String(d.getMonth()+1).padStart(2,"0")}/${d.getFullYear()}`, type: "Monthly Rent", method: schedule.method, description: "Monthly Rent", currency: "QAR", total: Number(schedule.monthlyRent) || 4500, paid: 0, balance: Number(schedule.monthlyRent) || 4500 }; })); notify("12 rent entries generated."); }}>Generate Rents</Button><Button tone="warning" onClick={() => notify("Contract preview is not connected in this UI-only demo.")}>Generate Contract</Button></div>
+                <h4 className="mb-4 font-semibold text-slate-700">Rent actions</h4><p className="mb-4 text-sm leading-6 text-slate-500">Save the lease, preview its monthly schedule, then generate persisted rent rows. Agreement generation is not connected.</p>
+                <div className="flex flex-wrap gap-2"><Button tone="success" onClick={() => void generateRentSchedule()}>Generate Rents</Button><Button tone="warning" onClick={() => notify("Agreement generation is not connected; no document was created.")}>Generate Contract</Button></div>
               </div>
             </div>
           </Section>
@@ -263,7 +611,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
           <Section title="Broker Details">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("brokerName", "Name")}{showForm("brokerPaymentMethod", "Payment Method", false, ["Cheque", "Cash", "Bank Transfer"])}{showForm("brokerId", "ID")}{showForm("brokerPayDate", "Pay Date")}{showForm("brokerCost", "Cost")}{showForm("brokerReference", "Reference")}</div>
           </Section>
-          <div className="flex flex-wrap justify-end gap-2"><Button tone="light" onClick={() => setSelectedTenant(null)}>Return</Button><Button tone="dark" onClick={() => notify("Tenant closed locally.")}>Close Out</Button><Button tone="warning" onClick={() => notify("Renewal action selected.")}>Renew</Button><Button onClick={saveTenant}>Save</Button></div>
+          <div className="flex flex-wrap justify-end gap-2"><Button tone="light" onClick={() => setSelectedTenant(null)}>Return</Button>{tenantLease?.Status === "Closing" ? <Button tone="dark" onClick={() => void completeCloseOut()}>Complete Close Out</Button> : <Button tone="dark" onClick={() => void closeOutTenant()}>Close Out</Button>}<Button tone="warning" onClick={renewLease}>Renew</Button><Button onClick={saveAll}>Save</Button></div>
         </div>}
 
         {tab === "Other Details" && <div className="space-y-5">
@@ -273,7 +621,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
           <Section title="Attachment Files">
             <div className="grid gap-4 lg:grid-cols-[1fr_1.3fr]">
               <div className="space-y-4">
-                <Field label="Type" value={attachmentType} onChange={setAttachmentType} options={["Please select", "ID", "Registration", "General Documents", "Building Documents", "Electricity and Water", "Contracts/Agreements", "Others", "Passport Copy", "Invoice", "Payment Receipt", "Purchase Order", "Work Order", "Miscellaneous", "Cheque", "Security Cheque"]}/>
+                <Field label="Type" value={attachmentType} onChange={setAttachmentType} options={["Identification", "Contract", "Receipt", "Other"]}/>
                 <Field label="Title" value={attachmentTitle} onChange={setAttachmentTitle}/>
                 <Button onClick={uploadAttachment}>Upload</Button>
               </div>
@@ -282,19 +630,19 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
                 <input type="file" className="hidden" onChange={e => setAttachmentFile(e.target.files?.[0] ?? null)} />
               </label>
             </div>
-            <div className="mt-5"><SimpleTable headers={["Attachment", "Title", "Type", ""]}>
-              {attachments.map((a, i) => <tr key={`${a.name}-${i}`}><td className="px-4 py-3">{a.name}</td><td className="px-4 py-3">{a.title}</td><td className="px-4 py-3">{a.type}</td><td className="px-4 py-3"><Button tone="danger" onClick={() => setAttachments(prev => prev.filter((_, j) => j !== i))}>Remove</Button></td></tr>)}
+            <div className="mt-5"><SimpleTable headers={["Attachment", "Title", "Type", "Uploaded", "Actions"]}>
+              {attachments.map(document => <tr key={document.id}><td className="px-4 py-3">{document.name}</td><td className="px-4 py-3">{document.title}</td><td className="px-4 py-3">{document.type}</td><td className="px-4 py-3">{document.updatedDate || "—"}</td><td className="px-4 py-3"><div className="flex gap-2"><Button tone="light" onClick={() => void downloadAttachment(document)}>Download</Button><Button tone="danger" onClick={() => void removeAttachment(document.id)}>Remove</Button></div></td></tr>)}
             </SimpleTable>{attachments.length === 0 && <p className="px-3 py-3 text-sm text-slate-500">No documents attached.</p>}</div>
           </Section>
-          <div className="flex justify-end"><Button onClick={saveTenant}>Save changes</Button></div>
+          <div className="flex justify-end"><Button onClick={saveAll}>Save changes</Button></div>
         </div>}
 
         {tab === "Transactions" && <div className={cardClass}>
-          <div className="border-b border-slate-100 p-5"><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">{[["Organization", "Axiom"], ["Building", selectedBuilding.name], ["Floor", selectedTenant.floor], ["Unit", selectedTenant.unit], ["Tenant", selectedTenant.name]].map(([k, v]) => <div key={k}><div className="text-xs font-semibold uppercase tracking-wide text-slate-400">{k}</div><div className="mt-1 font-semibold text-slate-800">{v}</div></div>)}</div></div>
-          <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div className="flex flex-wrap items-center gap-2"><Field label="From" value="01/04/2026" onChange={() => {}}/><Field label="To" value="31/03/2027" onChange={() => {}}/><Button onClick={() => notify("Transaction filter applied.")}>Search</Button></div><div className="flex flex-wrap gap-2"><Button tone="success" onClick={() => setShowRentModal(true)}>＋ Add Rental</Button><button type="button" onClick={() => setShowReceiptModal(true)} style={{ backgroundColor: "#0284c7", color: "#ffffff" }} className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:brightness-110">Receipt</button><Button tone="dark" onClick={() => notify("Email action selected.")}>Email</Button></div></div>
+          <div className="border-b border-slate-100 p-5"><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">{[["Organization ID", selectedBuilding.organizationId || "—"], ["Building", selectedBuilding.name], ["Floor", selectedTenant.floor || selectedTenant.floorCode], ["Unit", selectedTenant.unit], ["Tenant", selectedTenant.name]].map(([k, v]) => <div key={k}><div className="text-xs font-semibold uppercase tracking-wide text-slate-400">{k}</div><div className="mt-1 font-semibold text-slate-800">{v}</div></div>)}</div></div>
+          <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div className="flex flex-wrap items-center gap-2"><Button tone="light" onClick={() => notify("Transaction date filtering is not available yet.")}>Filter</Button></div><div className="flex flex-wrap gap-2"><Button tone="success" onClick={() => { setActiveRentId(null); setRentForm({year:String(new Date().getUTCFullYear()),month:months[new Date().getUTCMonth()],date:new Date().toISOString().slice(0,10),paymentFor:"Monthly Rent",currency:schedule.currency,amount:"",payingAmount:"0"}); setShowRentModal(true); }}>＋ Add Rental</Button><Button tone="light" onClick={() => notify("Receipt generation is not connected; no receipt was created.")}>Receipt</Button><Button tone="dark" onClick={() => notify("Email delivery is not connected; no email was sent.")}>Email</Button></div></div>
           <div className="px-5 pb-5"><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div className="text-sm text-slate-500">{rentRows.length} rent entries</div><input className={`${inputClass} sm:max-w-xs`} placeholder="Search transactions..." onChange={e => { const value = e.target.value.toLowerCase(); const rows = document.querySelectorAll("[data-rent-row]"); rows.forEach(row => { (row as HTMLElement).style.display = row.textContent?.toLowerCase().includes(value) ? "" : "none"; }); }} /></div>
             <SimpleTable headers={["", "Year", "Month", "Date", "Rent Type", "Payment Method", "Description", "Currency", "Total Amount", "Paying Amount", "Balance", "Actions"]}>
-              {rentRows.map(r => <tr key={r.id} data-rent-row><td className="px-4 py-3"><input type="checkbox" /></td><td className="px-4 py-3">{r.year}</td><td className="px-4 py-3">{r.month}</td><td className="whitespace-nowrap px-4 py-3">{r.date}</td><td className="px-4 py-3">{r.type}</td><td className="px-4 py-3">{r.method}</td><td className="px-4 py-3">{r.description}</td><td className="px-4 py-3">{r.currency}</td><td className="px-4 py-3 font-semibold">{r.total.toLocaleString()}</td><td className="px-4 py-3">{r.paid.toLocaleString()}</td><td className="px-4 py-3">{r.balance.toLocaleString()}</td><td className="whitespace-nowrap px-4 py-3"><div className="flex items-center gap-1.5">{r.posted ? <IconButton tone="success" title="View receipt" onClick={() => { setActiveRentId(r.id); setShowReceiptModal(true); }}><Eye size={16} /></IconButton> : <><button type="button" onClick={() => { setActiveRentId(r.id); setShowPaymentModal(true); }} style={{ backgroundColor: "#0284c7", color: "#ffffff" }} className="inline-flex items-center whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition hover:brightness-110">Pay/Post</button><IconButton tone="success" title="Edit rent" onClick={() => { setActiveRentId(r.id); setRentForm({ year: String(r.year), month: r.month, date: r.date, paymentFor: r.type, currency: r.currency, amount: String(r.total), payingAmount: String(r.paid) }); setShowRentModal(true); }}><Pencil size={16} /></IconButton><IconButton tone="danger" title="Delete rent" onClick={() => setRentRows(p => p.filter(x => x.id !== r.id))}><Trash2 size={16} /></IconButton></>}</div></td></tr>)}
+              {rentRows.map(r => <tr key={r.id} data-rent-row><td className="px-4 py-3"><input type="checkbox" /></td><td className="px-4 py-3">{r.year}</td><td className="px-4 py-3">{r.month}</td><td className="whitespace-nowrap px-4 py-3">{r.date}</td><td className="px-4 py-3">{r.type}</td><td className="px-4 py-3">{r.method}</td><td className="px-4 py-3">{r.description}</td><td className="px-4 py-3">{r.currency}</td><td className="px-4 py-3 font-semibold">{r.total.toLocaleString()}</td><td className="px-4 py-3">{r.paid.toLocaleString()}</td><td className="px-4 py-3">{r.balance.toLocaleString()}</td><td className="whitespace-nowrap px-4 py-3"><div className="flex items-center gap-1.5">{r.posted ? <IconButton tone="success" title="Receipt generation is unavailable" onClick={() => notify("Receipt generation is not connected.")}><Eye size={16} /></IconButton> : <><button type="button" onClick={() => { setActiveRentId(r.id); setPaymentForm({amount:String(r.balance),method:"Cheque",itemType:"",bank:"",debitCredit:r.type,reference:"",date:new Date().toISOString().slice(0,10)}); setShowPaymentModal(true); }} style={{ backgroundColor: "#0284c7", color: "#ffffff" }} className="inline-flex items-center whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition hover:brightness-110">Pay/Post</button>{r.paid === 0 && <><IconButton tone="success" title="Edit unpaid schedule line" onClick={() => { setActiveRentId(r.id); setRentForm({ year: String(r.year), month: r.month, date: r.date, paymentFor: r.type, currency: r.currency, amount: String(r.total), payingAmount: "0" }); setShowRentModal(true); }}><Pencil size={16} /></IconButton><IconButton tone="danger" title="Delete unpaid schedule line" onClick={() => void deleteRental(r.id)}><Trash2 size={16} /></IconButton></>}</>}</div></td></tr>)}
             </SimpleTable>
           </div>
         </div>}
@@ -308,17 +656,18 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     {(showRentModal || showPaymentModal || showReceiptModal) && <div className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4" onClick={() => { setShowRentModal(false); setShowPaymentModal(false); setShowReceiptModal(false); }}>
       <div className="my-8 w-full max-w-xl rounded-2xl bg-white shadow-2xl" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4"><h3 className="text-lg font-bold">{showRentModal ? "Rent Setup" : showPaymentModal ? "Pay Details" : "Receipt"}</h3><button className="text-2xl text-slate-400 hover:text-slate-700" onClick={() => { setShowRentModal(false); setShowPaymentModal(false); setShowReceiptModal(false); }}>×</button></div>
-        {showRentModal && <div className="grid gap-4 p-6 sm:grid-cols-2"><Field label="Year" value={rentForm.year} onChange={v => setRentForm(p => ({ ...p, year: v }))} options={["2025", "2026", "2027", "2028"]}/><Field label="Month" value={rentForm.month} onChange={v => setRentForm(p => ({ ...p, month: v }))} options={months}/><Field label="Date" value={rentForm.date} onChange={v => setRentForm(p => ({ ...p, date: v }))} required/><Field label="Payment for" value={rentForm.paymentFor} onChange={v => setRentForm(p => ({ ...p, paymentFor: v }))} options={["Monthly Rent", "Security Deposit", "Utilities", "Other"]} required/><Field label="Currency" value={rentForm.currency} onChange={v => setRentForm(p => ({ ...p, currency: v }))} options={["QAR", "INR", "USD", "AED"]}/><Field label="Amount" value={rentForm.amount} onChange={v => setRentForm(p => ({ ...p, amount: v }))} required/><Field label="Paying Amount" value={rentForm.payingAmount} onChange={v => setRentForm(p => ({ ...p, payingAmount: v }))} required/><div className="flex items-end justify-end gap-2 sm:col-span-2"><Button tone="light" onClick={() => setShowRentModal(false)}>Close</Button><Button onClick={addRental}>Save rental</Button></div></div>}
+        {showRentModal && <div className="grid gap-4 p-6 sm:grid-cols-2"><Field label="Due Date" type="date" value={rentForm.date} onChange={v => setRentForm(p => ({ ...p, date: v }))} required/><Field label="Charge Type" value={rentForm.paymentFor} onChange={v => setRentForm(p => ({ ...p, paymentFor: v }))} options={["Monthly Rent", "Security Deposit", "Utilities", "Maintenance Deposit", "Miscellaneous", "Other"]} required/><Field label="Currency" value={rentForm.currency} onChange={v => setRentForm(p => ({ ...p, currency: v }))} options={["QAR", "INR", "USD", "AED"]}/><Field label="Amount" value={rentForm.amount} onChange={v => setRentForm(p => ({ ...p, amount: v }))} required/><Field label="Initial Payment" value={rentForm.payingAmount} onChange={v => setRentForm(p => ({ ...p, payingAmount: v }))}/><div className="flex items-end justify-end gap-2 sm:col-span-2"><Button tone="light" onClick={() => {setShowRentModal(false);setActiveRentId(null)}}>Close</Button><Button onClick={addRental}>{activeRentId ? "Update schedule line" : "Save rental"}</Button></div></div>}
         {showPaymentModal && <div className="grid gap-4 p-6">
+          <Field label="Payment Amount" value={paymentForm.amount} onChange={v => setPaymentForm(p => ({ ...p, amount: v }))} required/>
           <Field label="Payment Method" value={paymentForm.method} onChange={v => setPaymentForm(p => ({ ...p, method: v }))} options={["Please Select", "Bank Transfer", "Cash", "Online", "Credit Card", "Debit Card", "Cheque"]} required/>
           <Field label="Item Type" value={paymentForm.itemType} onChange={v => setPaymentForm(p => ({ ...p, itemType: v }))} options={["Please Select", "BNK000001", "BNK000002"]} required/>
           <Field label="Bank Details" value={paymentForm.bank} onChange={v => setPaymentForm(p => ({ ...p, bank: v }))}/>
           <Field label="Debit/Credit" value={paymentForm.debitCredit} onChange={v => setPaymentForm(p => ({ ...p, debitCredit: v }))} required/>
           <Field label="Reference" value={paymentForm.reference} onChange={v => setPaymentForm(p => ({ ...p, reference: v }))}/>
-          <Field label="Payment Date" value={paymentForm.date} onChange={v => setPaymentForm(p => ({ ...p, date: v }))} required/>
+          <Field label="Payment Date" type="date" value={paymentForm.date} onChange={v => setPaymentForm(p => ({ ...p, date: v }))} required/>
           <div className="flex justify-end gap-2"><Button tone="light" onClick={() => setShowPaymentModal(false)}>Close</Button><Button onClick={postPayment}>Yes</Button></div>
         </div>}
-        {showReceiptModal && <div className="p-6"><p className="mb-5 text-sm text-slate-600">Select a posted rent entry from the Transactions tab to view receipt details. This demo shows sample receipt actions only.</p><div className="flex justify-end gap-2"><Button tone="light" onClick={() => setShowReceiptModal(false)}>Close</Button><Button onClick={() => { setShowReceiptModal(false); notify("Receipt preview is not connected in this UI-only demo."); }}>Continue</Button></div></div>}
+        {showReceiptModal && <div className="p-6"><p className="mb-5 text-sm text-slate-600">Receipt preview and PDF generation are not connected to the persisted payment records yet.</p><div className="flex justify-end gap-2"><Button tone="light" onClick={() => setShowReceiptModal(false)}>Close</Button></div></div>}
       </div>
     </div>}
   </div>;

@@ -33,5 +33,12 @@ export function requireOrganization(req, res, next) {
 // Read-only roles cannot modify data.
 export function requireWriteAccess(req, res, next) {
   if (req.user?.role === 'viewer') return res.status(403).json({error: 'Your role is read-only'});
-  next();
+  if (isPlatformAdmin(req.user)) return next();
+  query('SELECT Status FROM Organization WHERE OrganizationID = ? LIMIT 1', [req.user.organizationId])
+    .then(rows => {
+      if (!rows.length) return res.status(403).json({error: 'Your account is not assigned to an active organization'});
+      if (Number(rows[0].Status) !== 1) return res.status(403).json({error: 'This organization is inactive or archived; restore it before making changes'});
+      next();
+    })
+    .catch(next);
 }

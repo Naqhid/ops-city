@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {pool} from '../db.js';
 import {isPlatformAdmin, requireOrganization, requireWriteAccess} from '../middleware/auth.js';
+import {requirePermission} from '../permissions.js';
 
 // Building images/documents and safe floor removal. Everything is scoped to the caller's organization.
 const router = Router();
@@ -41,7 +42,7 @@ router.get('/building-files', async (req, res, next) => { try {
   res.json({data: rows});
 } catch (e) { next(e); } });
 
-router.post('/building-files', requireWriteAccess, upload.single('file'), async (req, res, next) => { try {
+router.post('/building-files', requirePermission('buildings.documents'), requireWriteAccess, upload.single('file'), async (req, res, next) => { try {
   if (!req.file) throw bad('A file is required');
   const b = await loadBuilding(req, req.body.buildingId);
   const kind = req.body.kind === 'image' ? 'image' : 'document';
@@ -72,7 +73,7 @@ router.get('/building-files/:id/download', async (req, res, next) => { try {
   res.sendFile(full, err => { if (err && !res.headersSent) next(bad('File not found', 404)); });
 } catch (e) { next(e); } });
 
-router.delete('/building-files/:id', requireWriteAccess, async (req, res, next) => { try {
+router.delete('/building-files/:id', requirePermission('buildings.documents'), requireWriteAccess, async (req, res, next) => { try {
   const f = await loadFile(req, req.params.id);
   await pool.query('DELETE FROM BuildingFile WHERE FileID = ?', [f.FileID]);
   await fs.unlink(path.resolve(UPLOAD_DIR, f.StoragePath)).catch(() => {});
@@ -84,7 +85,7 @@ router.delete('/building-files/:id', requireWriteAccess, async (req, res, next) 
 //  - units, any tenant in them: refuse (409 TENANTS_OCCUPIED)
 //  - units, no tenants: require ?confirm=1, then delete the units too (409 CONFIRM_REQUIRED otherwise)
 const VACATED = ['inactive', 'vacated', 'terminated', 'closed', 'settled', 'left'];
-router.delete('/floors/:id/safe', requireWriteAccess, async (req, res, next) => { const conn = await pool.getConnection(); try {
+router.delete('/floors/:id/safe', requirePermission('floors_units.delete'), requireWriteAccess, async (req, res, next) => { const conn = await pool.getConnection(); try {
   const admin = isPlatformAdmin(req.user), scope = admin ? '' : ' AND OrganizationID = ?', sp = admin ? [] : [req.user.organizationId];
   const [fl] = await conn.query('SELECT FloorID FROM Floor WHERE FloorID = ?' + scope, [req.params.id, ...sp]);
   if (!fl.length) throw bad('Floor not found', 404);

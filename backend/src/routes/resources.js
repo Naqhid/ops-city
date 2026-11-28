@@ -2,6 +2,7 @@ import {Router} from 'express';
 import {pool} from '../db.js';
 import {resources, references} from '../resources.js';
 import {isPlatformAdmin, requireOrganization, requireWriteAccess} from '../middleware/auth.js';
+import {appendActivity, hasPermission, permissionsForUser} from '../permissions.js';
 const router = Router();
 const ident = s => '`' + String(s).replace(/`/g, '``') + '`';
 async function schema(table) {
@@ -45,8 +46,109 @@ router.get('/floors/:id/delete-check', async (req, res, next) => { try {
   res.json({data: usage});
 } catch (e) { next(e); } });
 
+router.get('/activity', async (req, res, next) => { try {
+  const admin = isPlatformAdmin(req.user);
+  const entityType = String(req.query.entityType || '');
+  if (!entityType) return res.status(400).json({error: 'entityType is required'});
+  const activityArea = permissionAreaForEntity(entityType);
+  const permissions = await permissionsForUser(req.user);
+  if (!admin && (!activityArea || !hasPermission(permissions, `${activityArea}.history`))) {
+    return res.status(403).json({error: 'You do not have permission to view this history'});
+  }
+  const orgClause = admin ? '' : ' WHERE OrganizationID = ?';
+  const params = admin ? [] : [req.user.organizationId];
+  const conditions = [];
+  conditions.push('EntityType = ?'); params.push(entityType.slice(0, 80));
+  if (req.query.entityId) { conditions.push('EntityID = ?'); params.push(String(req.query.entityId).slice(0, 100)); }
+  const where = conditions.length
+    ? `${orgClause ? ' WHERE OrganizationID = ? AND ' : ' WHERE '}${conditions.join(' AND ')}`
+    : orgClause;
+  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 50));
+  const [rows] = await pool.query(
+    `SELECT ActivityID,OrganizationID,EntityType,EntityID,Action,Changes,ActorID,ActorEmail,CreatedAt
+     FROM ActivityLog${where} ORDER BY ActivityID DESC LIMIT ?`,
+    [...params, limit]
+  );
+  res.json({data: rows});
+} catch (e) { next(e); } });
+
+function permissionAreaForEntity(entityType) {
+  const areas = {
+    organizations: 'organizations', users: 'users', roles: 'roles', buildings: 'buildings',
+    floors: 'floors_units', units: 'floors_units', 'building-leases': 'building_leases',
+    'tenant-leases': 'tenant_leases', tenants: 'tenants', expenses: 'expenses',
+    'building-lease-schedule': 'building_leases', 'tenant-lease-schedule': 'tenant_leases',
+  };
+  return areas[entityType] || null;
+}
+
+const permissionArea = {
+  buildings: 'buildings', floors: 'floors_units', units: 'floors_units',
+  'unit-rents': 'building_leases', tenants: 'tenants', rentals: 'tenant_leases',
+  costs: 'expenses', agreements: 'agreements', owners: 'buildings',
+  'investor-relations': 'finance', 'building-portfolios': 'buildings',
+  'unit-pricing': 'building_leases', sources: 'finance', banks: 'finance',
+  investments: 'finance', investors: 'finance',
+};
+router.use('/:resource', async (req, res, next) => {
+  try {
+    const area = permissionArea[req.params.resource];
+    if (!area) return next();
+    let action = req.method === 'GET' ? 'view' :
+      req.method === 'POST' ? 'create' : req.method === 'PUT' ? 'edit' :
+      req.method === 'DELETE' ? 'delete' : null;
+    if (action === 'delete' && req.params.resource === 'tenants') action = 'archive';
+    if (action === 'delete' && req.params.resource === 'unit-rents') action = 'edit';
+    if (!action) return next();
+    const permissions = await permissionsForUser(req.user);
+    if (!hasPermission(permissions, `${area}.${action}`)) {
+      return res.status(403).json({error: 'You do not have permission to perform this action'});
+    }
+    next();
+  } catch (e) { next(e); }
+});
+
 // Business rules that apply on top of generic CRUD.
 async function validateWrite(req, name, data, id) {
+  if (name === 'tenants') {
+    let values = data;
+    if (id) {
+      const tenantScope = orgScope(req, 'OrganizationID');
+      const [current] = await pool.query(
+        `SELECT BuildingID,FloorID,UnitID,Status FROM Tenant WHERE TenantID = ?${tenantScope.sql} LIMIT 1`,
+        [id, ...tenantScope.params]
+      );
+      if (!current.length) return;
+      values = {...current[0], ...data};
+    }
+    if (!values.BuildingID || !values.FloorID || !values.UnitID) {
+      throw Object.assign(new Error('Building, floor, and unit are required for tenant allocation'), {status: 400});
+    }
+    const orgClause = isPlatformAdmin(req.user)
+      ? ''
+      : ' AND u.OrganizationID = ? AND f.OrganizationID = ? AND b.Organization_OrganizationID = ?';
+    const orgParams = isPlatformAdmin(req.user) ? [] : [req.user.organizationId, req.user.organizationId, req.user.organizationId];
+    const [allocation] = await pool.query(
+      `SELECT 1 FROM Unit u
+       JOIN Floor f ON f.FloorID = u.Floor_FloorID
+       JOIN Building b ON b.BuildingID = f.Building_BuildingID
+       WHERE u.UnitID = ? AND f.FloorID = ? AND b.BuildingID = ?
+         ${orgClause}
+       LIMIT 1`,
+      [values.UnitID, values.FloorID, values.BuildingID, ...orgParams]
+    );
+    if (!allocation.length) throw Object.assign(new Error('The selected unit and floor do not belong to this building'), {status: 400});
+    const activeStatus = String(values.Status ?? 'Active').toLowerCase();
+    if (!['inactive', 'vacated', 'terminated', 'closed'].includes(activeStatus)) {
+      const [occupied] = await pool.query(
+        `SELECT TenantID FROM Tenant WHERE UnitID = ? AND Status NOT IN ('Inactive','InActive','Vacated','Terminated','Closed')
+         AND TenantID <> ? LIMIT 1`,
+        [values.UnitID, id || 0]
+      );
+      if (occupied.length) throw conflict('This unit is already occupied by an active tenant');
+    }
+    return;
+  }
   if (name !== 'unit-rents') return;
   let status = data.Status, unitId = data.UnitID;
   if (id && (status === undefined || unitId === undefined)) {
@@ -59,13 +161,13 @@ async function validateWrite(req, name, data, id) {
     if (dup.length) throw conflict('This unit already has an Active rent. Set the other rent to Inactive first.');
   }
 }
-async function beforeDelete(req, name, id) {
+async function beforeDelete(req, name, id, conn) {
   if (name === 'floors') {
     const usage = await floorUsage(req, id);
     if (!usage) return;
     if (usage.occupied) throw conflict('Floor cannot be deleted because tenants are occupied in the floor units');
-    await pool.query('DELETE FROM UnitRent WHERE UnitID IN (SELECT UnitID FROM Unit WHERE Floor_FloorID = ?)', [id]);
-    await pool.query('DELETE FROM Unit WHERE Floor_FloorID = ?', [id]);
+    await conn.query('DELETE FROM UnitRent WHERE UnitID IN (SELECT UnitID FROM Unit WHERE Floor_FloorID = ?)', [id]);
+    await conn.query('DELETE FROM Unit WHERE Floor_FloorID = ?', [id]);
   }
   if (name === 'units') {
     const scope = orgScope(req, 'OrganizationID');
@@ -73,7 +175,7 @@ async function beforeDelete(req, name, id) {
     if (!own.length) return; // the delete below answers 404
     const [t] = await pool.query(`SELECT COUNT(*) n FROM Tenant WHERE UnitID = ? AND Status NOT IN (${INACTIVE_TENANT.map(() => '?').join(',')})`, [id, ...INACTIVE_TENANT]);
     if (t[0].n) throw conflict('Unit cannot be deleted because a tenant is occupying it');
-    await pool.query('DELETE FROM UnitRent WHERE UnitID = ?', [id]);
+    await conn.query('DELETE FROM UnitRent WHERE UnitID = ?', [id]);
   }
 }
 
@@ -108,9 +210,17 @@ router.post('/:resource', requireWriteAccess, async (req, res, next) => { try {
   await validateWrite(req, req.params.resource, data, null);
   const fields = Object.keys(data).filter(k => cols.has(k) && k !== pk);
   if (!fields.length) return res.status(400).json({error: 'No valid fields supplied. Use the exact column names from the database schema.'});
-  const [result] = await pool.query(`INSERT INTO ${ident(table)} (${fields.map(ident).join(',')}) VALUES (${fields.map(() => '?').join(',')})`, fields.map(k => data[k] === undefined ? '' : data[k]));
-  const [rows] = await pool.query(`SELECT * FROM ${ident(table)} WHERE ${ident(pk)} = ? LIMIT 1`, [result.insertId]);
-  res.status(201).json({data: rows[0] || {[pk]: result.insertId, ...data}});
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [result] = await conn.query(`INSERT INTO ${ident(table)} (${fields.map(ident).join(',')}) VALUES (${fields.map(() => '?').join(',')})`, fields.map(k => data[k] === undefined ? '' : data[k]));
+    const [rows] = await conn.query(`SELECT * FROM ${ident(table)} WHERE ${ident(pk)} = ? LIMIT 1`, [result.insertId]);
+    const created = rows[0] || {[pk]: result.insertId, ...data};
+    await appendActivity(conn, {organizationId: created[orgCol], entityType: req.params.resource, entityId: result.insertId, action: 'create', changes: {after: created}, user: req.user});
+    await conn.commit();
+    res.status(201).json({data: created});
+  } catch (e) { await conn.rollback(); throw e; }
+  finally { conn.release(); }
 } catch (e) { next(e); } });
 
 router.put('/:resource/:id', requireWriteAccess, async (req, res, next) => { try {
@@ -121,18 +231,36 @@ router.put('/:resource/:id', requireWriteAccess, async (req, res, next) => { try
   await validateWrite(req, req.params.resource, data, req.params.id);
   const fields = Object.keys(data).filter(k => cols.has(k) && k !== pk);
   if (!fields.length) return res.status(400).json({error: 'No valid fields supplied'});
-  const [result] = await pool.query(`UPDATE ${ident(table)} SET ${fields.map(k => ident(k) + ' = ?').join(',')} WHERE ${ident(pk)} = ?${scope.sql}`, [...fields.map(k => data[k]), req.params.id, ...scope.params]);
-  const [rows] = await pool.query(`SELECT * FROM ${ident(table)} WHERE ${ident(pk)} = ?${scope.sql} LIMIT 1`, [req.params.id, ...scope.params]);
-  if (!rows.length) return res.status(404).json({error: 'Record not found'});
-  res.json({data: rows[0], changed: result.affectedRows > 0});
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [beforeRows] = await conn.query(`SELECT * FROM ${ident(table)} WHERE ${ident(pk)} = ?${scope.sql} LIMIT 1`, [req.params.id, ...scope.params]);
+    if (!beforeRows.length) { await conn.rollback(); return res.status(404).json({error: 'Record not found'}); }
+    const [result] = await conn.query(`UPDATE ${ident(table)} SET ${fields.map(k => ident(k) + ' = ?').join(',')} WHERE ${ident(pk)} = ?${scope.sql}`, [...fields.map(k => data[k]), req.params.id, ...scope.params]);
+    const [rows] = await conn.query(`SELECT * FROM ${ident(table)} WHERE ${ident(pk)} = ?${scope.sql} LIMIT 1`, [req.params.id, ...scope.params]);
+    const updated = rows[0];
+    await appendActivity(conn, {organizationId: updated[orgCol], entityType: req.params.resource, entityId: req.params.id, action: 'update', changes: {before: beforeRows[0], after: updated}, user: req.user});
+    await conn.commit();
+    res.json({data: updated, changed: result.affectedRows > 0});
+  } catch (e) { await conn.rollback(); throw e; }
+  finally { conn.release(); }
 } catch (e) { next(e); } });
 
 router.delete('/:resource/:id', requireWriteAccess, async (req, res, next) => { try {
   const cfg = resources[req.params.resource]; if (!cfg) return res.status(404).json({error: 'Unknown resource'});
   const [table, pk, orgCol] = cfg, scope = orgScope(req, orgCol);
-  await beforeDelete(req, req.params.resource, req.params.id);
-  const [result] = await pool.query(`DELETE FROM ${ident(table)} WHERE ${ident(pk)} = ?${scope.sql}`, [req.params.id, ...scope.params]);
-  if (!result.affectedRows) return res.status(404).json({error: 'Record not found'});
-  res.json({success: true});
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query(`SELECT * FROM ${ident(table)} WHERE ${ident(pk)} = ?${scope.sql} LIMIT 1`, [req.params.id, ...scope.params]);
+    if (!rows.length) { await conn.rollback(); return res.status(404).json({error: 'Record not found'}); }
+    await beforeDelete(req, req.params.resource, req.params.id, conn);
+    const [result] = await conn.query(`DELETE FROM ${ident(table)} WHERE ${ident(pk)} = ?${scope.sql}`, [req.params.id, ...scope.params]);
+    if (!result.affectedRows) { await conn.rollback(); return res.status(404).json({error: 'Record not found'}); }
+    await appendActivity(conn, {organizationId: rows[0][orgCol], entityType: req.params.resource, entityId: req.params.id, action: 'delete', changes: {before: rows[0]}, user: req.user});
+    await conn.commit();
+    res.json({success: true});
+  } catch (e) { await conn.rollback(); throw e; }
+  finally { conn.release(); }
 } catch (e) { next(e); } });
 export default router;
