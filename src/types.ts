@@ -1,6 +1,6 @@
 export type Page =
   | 'dashboard' | 'investors' | 'investor-form' | 'agreements' | 'agreement-editor' | 'buildings' | 'building-form'
-  | 'investor-relation' | 'tenants' | 'building-rents' | 'building-expenses'
+  | 'investor-relation' | 'tenants' | 'tenant-new' | 'building-rents' | 'building-expenses'
   | 'sources' | 'banks' | 'financial' | 'available' | 'building-cost' | 'owners' | 'investments'
   | 'master-organizations' | 'master-roles' | 'master-users'
   | 'org-profile' | 'notifications' | 'reports-full' | 'invoices'

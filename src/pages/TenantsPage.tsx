@@ -120,7 +120,7 @@ function IconButton({ children, onClick, tone = "success", title }: { children: 
   return <button type="button" title={title} onClick={onClick} className={`inline-flex h-8 w-8 items-center justify-center rounded-md text-sm shadow-sm transition ${tones[tone]}`}>{children}</button>;
 }
 
-export default function TenantsAndRentalsPage(_props: { query?: string; setQuery?: (v: string) => void } = {}) {
+export default function TenantsAndRentalsPage(_props: { query?: string; setQuery?: (v: string) => void; onNewTenant?: () => void } = {}) {
   const [buildings, setBuildings] = useState<Building[]>([]);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [unitRows, setUnitRows] = useState<Record<string, any>[]>([]);
@@ -149,7 +149,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   useEffect(() => { void loadDirectory(); }, []);
   const [selectedBuilding, setSelectedBuilding] = useState<Building | null>(null);
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
-  const [tab, setTab] = useState<"Tenant" | "Other Details" | "Transactions" | "Agreements" | "History">("Tenant");
+  const [tab, setTab] = useState<"Tenant" | "Other Details" | "Transactions" | "Close Out" | "Lease Versions" | "Agreements" | "History">("Tenant");
   const [buildingSearch, setBuildingSearch] = useState("");
   const [tenantSearch, setTenantSearch] = useState("");
   const [form, setForm] = useState<Record<string, string>>({});
@@ -181,6 +181,15 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   }, [floorRows, unitRows, selectedBuilding, selectedTenant, tenants]);
 
   const [showInvoiceHistory, setShowInvoiceHistory] = useState(false);
+  // Close-out form state
+  const [closeOutDate, setCloseOutDate] = useState("");
+  const [closeOutReason, setCloseOutReason] = useState("");
+  const [closeOutLines, setCloseOutLines] = useState<{id: number; type: string; description: string; amount: string}[]>([]);
+  // Lease versions
+  const [leaseVersions, setLeaseVersions] = useState<Record<string, any>[]>([]);
+  // Waive state
+  const [waivingId, setWaivingId] = useState<number | null>(null);
+  const [waiveReason, setWaiveReason] = useState("");
 
   // Unsaved-changes guard
   const [isDirty, setIsDirty] = useState(false);
@@ -238,6 +247,12 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     const response = await apiRequest<{data: ActivityRow[]}>(`/activity?entityType=tenant-history&entityId=${tenantId}&limit=100`);
     setActivityRows(response.data);
   };
+  const loadLeaseVersions = async (tenantId: number) => {
+    try {
+      const response = await apiRequest<{data: Record<string, any>[]}>(`/workflows/leases/tenant?tenantId=${encodeURIComponent(String(tenantId))}`);
+      setLeaseVersions(response.data);
+    } catch { /* ignore */ }
+  };
   const openTenant = (tenant: Tenant) => {
     setSelectedTenant(tenant); setTab("Tenant");
     setIsDirty(false);
@@ -255,11 +270,16 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     setTenantLease(null);
     setRenewalLeaseId(null);
     setActivityRows([]);
+    setLeaseVersions([]);
+    setCloseOutLines([]);
+    setCloseOutDate("");
+    setCloseOutReason("");
     setSchedule({years:"",months:"",days:"",start:"",end:"",status:"Draft",noticePeriod:"",noticeUnit:"Months",noticeDate:"",monthlyRent:"",method:"Cheque",currency:"QAR",securityDeposit:""});
     setRentRows([]);
     setAttachments([]);
     if (tenant.id > 0) {
       void loadTenantLease(tenant.id).catch(e => notify(`Could not load tenant lease: ${e instanceof Error ? e.message : "request failed"}`));
+      void loadLeaseVersions(tenant.id).catch(() => {});
       void apiRequest<{data: Record<string, any>[]}>(`/tenant-files?tenantId=${tenant.id}`)
         .then(response => setAttachments(response.data.map(row => ({
           id: Number(row.ID),
@@ -483,16 +503,42 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   };
   const closeOutTenant = async () => {
     if (!tenantLease) { notify("There is no saved lease to close."); return; }
-    const reason = window.prompt("Enter the reason for closing this lease:");
-    if (!reason?.trim()) return;
+    if (!closeOutDate) { notify("Enter a closure date."); return; }
+    if (!closeOutReason.trim()) { notify("Enter a closure reason."); return; }
     try {
       await apiRequest(`/workflows/leases/${tenantLease.LeaseID}/close-out`, {
         method: "POST",
-        body: JSON.stringify({ClosureDate: new Date().toISOString().slice(0, 10), ClosureReason: reason.trim(), FinalLines: []}),
+        body: JSON.stringify({
+          ClosureDate: closeOutDate,
+          ClosureReason: closeOutReason.trim(),
+          FinalLines: closeOutLines
+            .filter(l => Number(l.amount) > 0 && l.type)
+            .map(l => ({ ChargeType: l.type, Description: l.description, Amount: Number(l.amount) })),
+        }),
       });
       setTenantLease({...tenantLease, Status: "Closing"});
-      notify("Close-out started. Outstanding items must be settled before completion.");
+      if (tenantLease) await loadTenantLease(selectedTenant!.id).catch(() => {});
+      notify("Close-out started. Settle all outstanding rows before completing.");
     } catch (e) { notify(`Could not start close-out: ${e instanceof Error ? e.message : "request failed"}`); }
+  };
+  const addCloseOutLine = () => setCloseOutLines(l => [...l, {id: Date.now(), type: "", description: "", amount: ""}]);
+  const updateCloseOutLine = (id: number, patch: Partial<{type:string;description:string;amount:string}>) =>
+    setCloseOutLines(l => l.map(x => x.id === id ? {...x, ...patch} : x));
+  const removeCloseOutLine = (id: number) => setCloseOutLines(l => l.filter(x => x.id !== id));
+  const waiveLine = async (scheduleId: number, reason: string) => {
+    try {
+      await apiRequest(`/workflows/schedules/${scheduleId}/payments`, {
+        method: "POST",
+        body: JSON.stringify({ Amount: 0, PaymentDate: new Date().toISOString().slice(0, 10), PaymentMethod: "Waived", Reference: reason }),
+      });
+      if (tenantLease) {
+        const rows = await apiRequest<{data: Record<string, any>[]}>(`/workflows/leases/${tenantLease.LeaseID}/schedules`);
+        setRentRows(rows.data.map(rentFromRow));
+      }
+      notify("Line waived.");
+    } catch (e) { notify(`Could not waive: ${e instanceof Error ? e.message : "request failed"}`); }
+    setWaivingId(null);
+    setWaiveReason("");
   };
   const generateTenantDocument = async (documentType: "Invoice" | "Receipt") => {
     if (!tenantLease || !rentRows.length) { notify("Save a lease and add schedule rows before generating a document."); return; }
@@ -598,14 +644,14 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
           {loading ? <p className="p-5 text-sm text-slate-500">Loading buildings and tenants…</p> : <DataTable data={filteredBuildings} columns={[{key:'id',label:'Building',render:(val,row)=>(<button className="font-semibold text-sky-700 underline-offset-4 hover:underline" onClick={()=>{setSelectedBuilding(row);setTenantSearch("")}}>{val}</button>)},{key:'name',label:'Building Name'},{key:'type',label:'Building Type'},{key:'category',label:'Category'},{key:'categoryName',label:'Category Name',render:(val)=>val||'—'},{key:'address',label:'Address',render:(val)=>val||'—'},{key:'latitude',label:'Latitude',render:(val)=>val||'—'},{key:'longitude',label:'Longitude',render:(val)=>val||'—'},{key:'status',label:'Status',render:(val)=>(<span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">{val}</span>)},{key:'electricity',label:'Electricity Number',render:(val)=>val||'—'},{key:'water',label:'Water Number',render:(val)=>val||'—'}]} pageSize={25} emptyMessage="No buildings found" onRowClick={(row)=>{setSelectedBuilding(row);setTenantSearch("")}}/>}
         </div>
       </> : !selectedTenant ? <>
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-4"><div><button onClick={() => setSelectedBuilding(null)} className="mb-3 text-sm font-semibold text-sky-700 hover:underline">← All buildings</button><h1 className="text-2xl font-bold text-slate-900">Tenants</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} <span className="mx-2">•</span>{selectedBuilding.id}</p></div><Button onClick={startNewTenant}>＋ Create New</Button></div>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-4"><div><button onClick={() => setSelectedBuilding(null)} className="mb-3 text-sm font-semibold text-sky-700 hover:underline">← All buildings</button><h1 className="text-2xl font-bold text-slate-900">Tenants</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} <span className="mx-2">•</span>{selectedBuilding.id}</p></div><div className="flex gap-2"><Button onClick={()=>_props.onNewTenant ? _props.onNewTenant() : startNewTenant()}>＋ Create New</Button></div></div>
         <div className={cardClass}><div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-semibold">Tenant directory</h2><p className="mt-1 text-xs text-slate-500">Click a tenant name to open the tenant setup tabs.</p></div><div className="flex gap-2"><input className={`${inputClass} sm:max-w-xs`} placeholder="Search tenants..." value={tenantSearch} onChange={e => setTenantSearch(e.target.value)}/><Button tone="light" onClick={() => void loadDirectory()}>Refresh</Button></div></div>
           {loading ? <p className="p-5 text-sm text-slate-500">Loading tenants…</p> : <DataTable data={filteredTenants} columns={[{key:'name',label:'Tenant Name',render:(val,row)=>(<button className="font-semibold text-sky-700 hover:underline" onClick={()=>openTenant(row)}>{val}</button>)},{key:'type',label:'Tenant Type'},{key:'status',label:'Status',render:(val)=>(<span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${val === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{val}</span>)},{key:'floor',label:'Floor Name'},{key:'floorCode',label:'Floor Code'},{key:'unit',label:'Unit'},{key:'unitCode',label:'Unit Code'}]} pageSize={25} emptyMessage="No tenants found" onRowClick={(row)=>openTenant(row)}/>}
         </div>
       </> : <>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><button onClick={() => setSelectedTenant(null)} className="mb-2 text-sm font-semibold text-sky-700 hover:underline">← Back to tenants</button><h1 className="text-2xl font-bold text-slate-900">{selectedTenant.name}</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} / {selectedTenant.floor} / Unit {selectedTenant.unit}</p></div><div className="flex gap-2"><Button tone="light" onClick={() => { setSelectedTenant(null); }}>Close</Button><Button onClick={saveAll}>Save changes</Button></div></div>
         <div className="mb-5 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
-          {(["Tenant", "Other Details", "Transactions", "History"] as const).map(t => <button key={t} onClick={() => setTab(t)} className={`rounded-lg px-5 py-3 text-sm font-semibold transition ${tab === t ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"}`}>{t}</button>)}
+          {(["Tenant", "Other Details", "Transactions", "Close Out", "Lease Versions", "Agreements", "History"] as const).map(t => <button key={t} onClick={() => { setTab(t as any); if (t === "History" && selectedTenant.id > 0) void loadTenantHistory(selectedTenant.id).catch(() => {}); if (t === "Lease Versions" && selectedTenant.id > 0) void loadLeaseVersions(selectedTenant.id).catch(() => {}); }} className={`rounded-lg px-5 py-3 text-sm font-semibold transition ${tab === t ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"}`}>{t}</button>)}
         </div>
 
         {tab === "Tenant" && <div className="space-y-5">
@@ -696,7 +742,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
           <Section title="Broker Details">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("brokerName", "Name")}{showForm("brokerPaymentMethod", "Payment Method", false, ["Cheque", "Cash", "Bank Transfer"])}{showForm("brokerId", "ID")}{showForm("brokerPayDate", "Pay Date")}{showForm("brokerCost", "Cost")}{showForm("brokerReference", "Reference")}</div>
           </Section>
-          <div className="flex flex-wrap justify-end gap-2"><Button tone="light" onClick={() => setSelectedTenant(null)}>Return</Button>{tenantLease?.Status === "Closing" ? <Button tone="dark" onClick={() => void completeCloseOut()}>Complete Close Out</Button> : <Button tone="dark" onClick={() => void closeOutTenant()}>Close Out</Button>}<Button tone="warning" onClick={renewLease}>Renew</Button><Button onClick={saveAll}>Save</Button></div>
+          <div className="flex flex-wrap justify-end gap-2"><Button tone="light" onClick={handleBackToTenants}>Return</Button><Button tone="light" onClick={() => setShowInvoiceHistory(true)}>Invoice History</Button>{tenantLease?.Status === "Closing" ? <Button tone="dark" onClick={() => void completeCloseOut()}>Complete Close Out</Button> : <Button tone="warning" onClick={() => setTab("Close Out")}>Close Out</Button>}<Button tone="warning" onClick={renewLease}>Renew</Button><Button onClick={saveAll}>Save</Button></div>
         </div>}
 
         {tab === "Other Details" && <div className="space-y-5">
@@ -724,10 +770,10 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
 
         {tab === "Transactions" && <div className={cardClass}>
           <div className="border-b border-slate-100 p-5"><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">{[["Organization ID", selectedBuilding.organizationId || "—"], ["Building", selectedBuilding.name], ["Floor", selectedTenant.floor || selectedTenant.floorCode], ["Unit", selectedTenant.unit], ["Tenant", selectedTenant.name]].map(([k, v]) => <div key={k}><div className="text-xs font-semibold uppercase tracking-wide text-slate-400">{k}</div><div className="mt-1 font-semibold text-slate-800">{v}</div></div>)}</div></div>
-          <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div className="flex flex-wrap items-center gap-2"><Button tone="light" onClick={() => notify("Transaction date filtering is not available yet.")}>Filter</Button></div><div className="flex flex-wrap gap-2"><Button tone="success" onClick={() => { setActiveRentId(null); setRentForm({year:String(new Date().getUTCFullYear()),month:months[new Date().getUTCMonth()],date:new Date().toISOString().slice(0,10),paymentFor:"Monthly Rent",currency:schedule.currency,amount:"",payingAmount:"0"}); setShowRentModal(true); }}>＋ Add Rental</Button><Button tone="light" onClick={() => void generateTenantDocument("Receipt")}>Receipt</Button><Button tone="dark" onClick={() => void generateTenantDocument("Invoice")}>Invoice</Button></div></div>
+          <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div className="flex flex-wrap items-center gap-2"><Button tone="light" onClick={() => notify("Transaction date filtering is not available yet.")}>Filter</Button></div><div className="flex flex-wrap gap-2"><Button tone="success" onClick={() => { setActiveRentId(null); setRentForm({year:String(new Date().getUTCFullYear()),month:months[new Date().getUTCMonth()],date:new Date().toISOString().slice(0,10),paymentFor:"Monthly Rent",currency:schedule.currency,amount:"",payingAmount:"0"}); setShowRentModal(true); }}>＋ Add Rental</Button><Button tone="light" onClick={() => setShowInvoiceHistory(true)}>Invoice History</Button><Button tone="light" onClick={() => void generateTenantDocument("Receipt")}>Receipt</Button><Button tone="dark" onClick={() => void generateTenantDocument("Invoice")}>Invoice</Button></div></div>
           <div className="px-5 pb-5"><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div className="text-sm text-slate-500">{rentRows.length} rent entries</div><input className={`${inputClass} sm:max-w-xs`} placeholder="Search transactions..." onChange={e => { const value = e.target.value.toLowerCase(); const rows = document.querySelectorAll("[data-rent-row]"); rows.forEach(row => { (row as HTMLElement).style.display = row.textContent?.toLowerCase().includes(value) ? "" : "none"; }); }} /></div>
             <SimpleTable headers={["", "Year", "Month", "Date", "Rent Type", "Payment Method", "Description", "Currency", "Total Amount", "Paying Amount", "Balance", "Actions"]}>
-              {rentRows.map(r => <tr key={r.id} data-rent-row><td className="px-4 py-3"><input type="checkbox" /></td><td className="px-4 py-3">{r.year}</td><td className="px-4 py-3">{r.month}</td><td className="whitespace-nowrap px-4 py-3">{r.date}</td><td className="px-4 py-3">{r.type}</td><td className="px-4 py-3">{r.method}</td><td className="px-4 py-3">{r.description}</td><td className="px-4 py-3">{r.currency}</td><td className="px-4 py-3 font-semibold">{r.total.toLocaleString()}</td><td className="px-4 py-3">{r.paid.toLocaleString()}</td><td className="px-4 py-3">{r.balance.toLocaleString()}</td><td className="whitespace-nowrap px-4 py-3"><div className="flex items-center gap-1.5">{r.posted ? <IconButton tone="success" title="Receipt generation is unavailable" onClick={() => notify("Receipt generation is not connected.")}><Eye size={16} /></IconButton> : <><button type="button" onClick={() => { setActiveRentId(r.id); setPaymentForm({amount:String(r.balance),method:"Cheque",itemType:"",bank:"",debitCredit:r.type,reference:"",date:new Date().toISOString().slice(0,10)}); setShowPaymentModal(true); }} style={{ backgroundColor: "#0284c7", color: "#ffffff" }} className="inline-flex items-center whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition hover:brightness-110">Pay/Post</button>{r.paid === 0 && <><IconButton tone="success" title="Edit unpaid schedule line" onClick={() => { setActiveRentId(r.id); setRentForm({ year: String(r.year), month: r.month, date: r.date, paymentFor: r.type, currency: r.currency, amount: String(r.total), payingAmount: "0" }); setShowRentModal(true); }}><Pencil size={16} /></IconButton><IconButton tone="danger" title="Delete unpaid schedule line" onClick={() => void deleteRental(r.id)}><Trash2 size={16} /></IconButton></>}</>}</div></td></tr>)}
+              {rentRows.map(r => <tr key={r.id} data-rent-row><td className="px-4 py-3"><input type="checkbox" /></td><td className="px-4 py-3">{r.year}</td><td className="px-4 py-3">{r.month}</td><td className="whitespace-nowrap px-4 py-3">{r.date}</td><td className="px-4 py-3">{r.type}</td><td className="px-4 py-3">{r.method}</td><td className="px-4 py-3">{r.description}</td><td className="px-4 py-3">{r.currency}</td><td className="px-4 py-3 font-semibold">{r.total.toLocaleString()}</td><td className="px-4 py-3">{r.paid.toLocaleString()}</td><td className="px-4 py-3">{r.balance.toLocaleString()}</td><td className="whitespace-nowrap px-4 py-3"><div className="flex items-center gap-1.5">{r.posted ? <IconButton tone="success" title="View invoice history" onClick={() => setShowInvoiceHistory(true)}><Eye size={16} /></IconButton> : <><button type="button" onClick={() => { setActiveRentId(r.id); setPaymentForm({amount:String(r.balance),method:"Cheque",itemType:"",bank:"",debitCredit:r.type,reference:"",date:new Date().toISOString().slice(0,10)}); setShowPaymentModal(true); }} style={{ backgroundColor: "#0284c7", color: "#ffffff" }} className="inline-flex items-center whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition hover:brightness-110">Pay/Post</button>{r.balance > 0 && hasPermission("tenant_leases.edit") && <button type="button" title="Waive line (requires permission)" onClick={() => { setWaivingId(r.id); setWaiveReason(""); }} style={{ backgroundColor: "#f59e0b", color: "#fff" }} className="rounded-md px-2 py-1.5 text-xs font-semibold">Waive</button>}{r.paid === 0 && <><IconButton tone="success" title="Edit unpaid schedule line" onClick={() => { setActiveRentId(r.id); setRentForm({ year: String(r.year), month: r.month, date: r.date, paymentFor: r.type, currency: r.currency, amount: String(r.total), payingAmount: "0" }); setShowRentModal(true); }}><Pencil size={16} /></IconButton><IconButton tone="danger" title="Delete unpaid schedule line" onClick={() => void deleteRental(r.id)}><Trash2 size={16} /></IconButton></>}</>}</div></td></tr>)}
             </SimpleTable>
           </div>
         </div>}
@@ -739,6 +785,98 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
             {row.Changes != null && <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-words rounded bg-slate-50 p-3 text-xs text-slate-600">{typeof row.Changes === "string" ? row.Changes : JSON.stringify(row.Changes, null, 2)}</pre>}
           </li>)}</ol> : <p className="text-sm text-slate-500">No recorded activity for this tenant.</p>}
         </Section>}
+
+        {tab === "Close Out" && <div className="space-y-5">
+          <Section title="Lease close-out">
+            <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              Starting a close-out sets the lease to <strong>Closing</strong>. Settle, waive, or approve all outstanding rows, then click <strong>Complete close-out</strong>.
+              {tenantLease?.Status === "Closing" && <span className="ml-2 font-bold text-amber-900">— Close-out already in progress.</span>}
+              {tenantLease?.Status === "Closed" && <span className="ml-2 font-bold text-emerald-700">— Lease is closed.</span>}
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Closure date *" type="date" value={closeOutDate} onChange={setCloseOutDate} required />
+              <Field label="Closure reason *" value={closeOutReason} onChange={setCloseOutReason} required placeholder="Enter reason for close-out" />
+            </div>
+            <div className="mt-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h4 className="font-semibold text-slate-700">Final charges / refunds</h4>
+                <Button tone="light" onClick={addCloseOutLine}>+ Add line</Button>
+              </div>
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full border-collapse text-sm">
+                  <thead><tr>{["Type", "Description", "Amount", ""].map(h => <th key={h} className="border-b border-slate-200 bg-slate-100 px-4 py-3 text-left font-semibold text-slate-700">{h}</th>)}</tr></thead>
+                  <tbody>
+                    {closeOutLines.map(l => <tr key={l.id}>
+                      <td className="p-2"><select className={inputClass} value={l.type} onChange={e => updateCloseOutLine(l.id, {type: e.target.value})}>
+                        <option value="">Select type</option>
+                        {["Monthly Rent","Security Deposit Refund","Electricity & Water Deposit","Maintenance Deposit","Defect Civil","Defect Materials","Defect Plumbing","Defect Electrical","Miscellaneous","Other"].map(o => <option key={o}>{o}</option>)}
+                      </select></td>
+                      <td className="p-2"><input className={inputClass} placeholder="Description" value={l.description} onChange={e => updateCloseOutLine(l.id, {description: e.target.value})} /></td>
+                      <td className="p-2"><input className={inputClass} type="number" min="0" step="0.01" placeholder="0.00" value={l.amount} onChange={e => updateCloseOutLine(l.id, {amount: e.target.value})} /></td>
+                      <td className="p-2"><button onClick={() => removeCloseOutLine(l.id)} className="rounded bg-rose-500 p-2 text-white"><Trash2 size={14} /></button></td>
+                    </tr>)}
+                    {closeOutLines.length === 0 && <tr><td colSpan={4} className="px-4 py-3 text-sm text-slate-500">No final lines added. Add a line for each charge or refund.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              {tenantLease?.Status !== "Closing" && tenantLease?.Status !== "Closed" && (
+                <Button tone="warning" onClick={() => void closeOutTenant()}>Start close-out</Button>
+              )}
+              {tenantLease?.Status === "Closing" && (
+                <Button tone="dark" onClick={() => void completeCloseOut()}>Complete close-out</Button>
+              )}
+            </div>
+          </Section>
+          {tenantLease?.Status === "Closing" && rentRows.some(r => r.balance > 0) && (
+            <Section title="Outstanding items — must be settled before completion">
+              <SimpleTable headers={["Type", "Description", "Due Date", "Expected", "Paid", "Balance", "Currency", "Actions"]}>
+                {rentRows.filter(r => r.balance > 0).map(r => <tr key={r.id}>
+                  <td className="px-3 py-2">{r.type}</td><td className="px-3 py-2">{r.description}</td>
+                  <td className="px-3 py-2">{r.date}</td><td className="px-3 py-2">{r.total.toLocaleString()}</td>
+                  <td className="px-3 py-2">{r.paid.toLocaleString()}</td><td className="px-3 py-2 font-semibold text-rose-600">{r.balance.toLocaleString()}</td>
+                  <td className="px-3 py-2">{r.currency}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    <div className="flex gap-1">
+                      <button type="button" onClick={() => { setActiveRentId(r.id); setPaymentForm({amount:String(r.balance),method:"Cheque",itemType:"",bank:"",debitCredit:r.type,reference:"",date:new Date().toISOString().slice(0,10)}); setShowPaymentModal(true); }} style={{backgroundColor:"#0284c7",color:"#fff"}} className="rounded-md px-2 py-1.5 text-xs font-semibold">Pay</button>
+                      <button type="button" onClick={() => { setWaivingId(r.id); setWaiveReason(""); }} style={{backgroundColor:"#f59e0b",color:"#fff"}} className="rounded-md px-2 py-1.5 text-xs font-semibold">Waive</button>
+                    </div>
+                  </td>
+                </tr>)}
+              </SimpleTable>
+            </Section>
+          )}
+        </div>}
+
+        {tab === "Lease Versions" && <Section title="Lease version history">
+          <div className="mb-4 flex justify-end"><Button tone="light" onClick={() => void loadLeaseVersions(selectedTenant.id)}>Refresh</Button></div>
+          <SimpleTable headers={["Version", "Status", "Start Date", "End Date", "Monthly Rent", "Currency", "Security Deposit", "Notice Date", "Created By", ""]}>
+            {leaseVersions.map(l => <tr key={l.LeaseID} className={l.Status === "Active" ? "bg-emerald-50" : ""}>
+              <td className="px-3 py-2 font-semibold">{l.Version}</td>
+              <td className="px-3 py-2"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${l.Status === "Active" ? "bg-emerald-100 text-emerald-700" : l.Status === "Closed" ? "bg-slate-100 text-slate-500" : "bg-amber-50 text-amber-700"}`}>{l.Status}</span></td>
+              <td className="px-3 py-2">{String(l.StartDate).slice(0,10)}</td>
+              <td className="px-3 py-2">{String(l.EndDate).slice(0,10)}</td>
+              <td className="px-3 py-2">{Number(l.MonthlyRent).toLocaleString()}</td>
+              <td className="px-3 py-2">{l.Currency}</td>
+              <td className="px-3 py-2">{Number(l.SecurityDeposit).toLocaleString()}</td>
+              <td className="px-3 py-2">{l.NoticeDate ? String(l.NoticeDate).slice(0,10) : "—"}</td>
+              <td className="px-3 py-2 text-xs text-slate-500">{l.CreatedBy}</td>
+              <td className="px-3 py-2">
+                {l.Status !== "Active" && <Button tone="light" onClick={() => { setRenewalLeaseId(Number(l.LeaseID)); const d = new Date(`${String(l.EndDate).slice(0,10)}T00:00:00Z`); d.setUTCDate(d.getUTCDate()+1); const e = new Date(d); e.setUTCFullYear(e.getUTCFullYear()+1); setTenantLease(null); setSchedule(p => ({...p, start: d.toISOString().slice(0,10), end: e.toISOString().slice(0,10), status: "Draft", monthlyRent: String(l.MonthlyRent), currency: l.Currency})); setTab("Tenant"); notify("Renewal draft from version " + l.Version + " ready. Save to create a new lease version."); }}>Renew from this</Button>}
+              </td>
+            </tr>)}
+            {leaseVersions.length === 0 && <tr><td colSpan={10} className="px-4 py-4 text-sm text-slate-500">No lease versions found.</td></tr>}
+          </SimpleTable>
+        </Section>}
+
+        {tab === "Agreements" && selectedTenant.id > 0 && <TenantAgreementsTab
+          tenantId={selectedTenant.id}
+          leaseId={tenantLease ? Number(tenantLease.LeaseID) : null}
+          organizationId={selectedBuilding?.organizationId ? Number(selectedBuilding.organizationId) : null}
+          hasPermission={hasPermission}
+        />}
+        {tab === "Agreements" && !selectedTenant.id && <Section title="Agreements"><p className="text-sm text-slate-500">Save the tenant first before generating agreements.</p></Section>}
       </>}
     </div>
 
