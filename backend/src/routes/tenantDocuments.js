@@ -45,7 +45,7 @@ router.post('/', requirePermission('tenants.documents'), requireWriteAccess, upl
   const tenant = await loadTenant(req, req.body.tenantId);
   const typeId = typeIds[req.body.type];
   if (!typeId) throw bad('A valid document type is required');
-  const name = path.basename(req.file.originalname).slice(0, 255);
+  const name = path.basename(req.file.originalname.replace(/\\/g, '/')).slice(0, 255);
   const title = String(req.body.title || name).trim().slice(0, 150);
   const conn = await pool.getConnection();
   try {

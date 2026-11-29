@@ -35,14 +35,25 @@ const builtInDefaults = role => {
 };
 
 export async function permissionsForUser(user) {
+  const sourceRoles = Array.isArray(user.roles) ? user.roles : [user.role];
+  const roles = [...new Set(sourceRoles.filter(Boolean))];
+  if (!roles.length) return [];
   const [rows] = await pool.query(
-    `SELECT p.permission_key FROM app_roles r
+    `SELECT r.name, p.permission_key FROM app_roles r
      LEFT JOIN app_role_permissions p ON p.role_id = r.id
-     WHERE r.name = ? AND r.is_active = 1`,
-    [user.role]
+     WHERE r.name IN (?) AND r.is_active = 1`,
+    [roles]
   );
-  const assigned = rows.map(row => row.permission_key).filter(Boolean);
-  return assigned.length ? assigned : builtInDefaults(user.role);
+  const permissionsByRole = new Map(roles.map(role => [role, []]));
+  for (const row of rows) {
+    if (row.permission_key) permissionsByRole.get(row.name)?.push(row.permission_key);
+  }
+  const permissions = new Set();
+  for (const role of roles) {
+    const assigned = permissionsByRole.get(role) || [];
+    for (const permission of assigned.length ? assigned : builtInDefaults(role)) permissions.add(permission);
+  }
+  return [...permissions];
 }
 
 export function hasPermission(permissions, key) {

@@ -3,11 +3,11 @@ import { Pencil, Plus, Trash2, X } from 'lucide-react'
 import { apiRequest } from '../lib/api'
 import { TableWrap, TableHead, Th } from '../shared'
 
-export type AuthUser = { id: number | string; email: string; username: string; name: string; role: string; organizationId?: number | null; organizationName?: string | null; permissions?: string[] }
+export type AuthUser = { id: number | string; email: string; username: string; name: string; role: string; roles?: string[]; organizationId?: number | null; organizationName?: string | null; permissions?: string[] }
 
 type Org = { OrganizationID: number; Name: string; OrgCode?: string; City?: string; Country?: string; Phone?: string; Email?: string; Status?: number; Currency?: string; PayFreq?: string; AddLine1?: string; AddLine2?: string; Pin?: string; Website?: string; pContactName?: string; pContactEmail?: string; pContactPhone?: string; sContactName?: string; sContactEmail?: string; sContactPhone?: string; NoOfSubsYears?: number; SubAmount?: number; StartDateSubsc?: string; EndDateSubsc?: string; SubscRenewDate?: string; SubscStatus?: string; ArchiveReason?: string; Comments?: string }
-type Role = { id: number; name: string; description: string | null; is_system: number; is_active: number }
-type User = { id: number; email: string; username: string; display_name: string | null; role: string; organization_id: number | null; is_active: number }
+type Role = { id: number; name: string; description: string | null; is_system: number; is_active: number; assigned_users?: number; permission_count?: number }
+type User = { id: number; email: string; username: string; display_name: string | null; role: string; roles: string[]; organization_id: number | null; is_active: number }
 
 const master = {
   list: <T,>(r: string) => apiRequest<{ data: T[] }>(`/master/${r}`).then(x => x.data),
@@ -53,7 +53,7 @@ async function confirmDelete(resource: string, id: number, what: string, setErro
 
 /* ---------------- Organizations ---------------- */
 export function OrganizationsPage({ currentUser }: { currentUser: AuthUser | null }) {
-  const isAdmin = currentUser?.role === 'admin'
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.roles?.includes('admin') === true
   const { rows, error, setError, loading, reload } = useList<Org>('organizations')
   const [edit, setEdit] = useState<Partial<Org> | null>(null)
   const [search, setSearch] = useState('')
@@ -114,7 +114,7 @@ const permissionGroups: [string, string[]][] = [
 ]
 
 export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
-  const isAdmin = currentUser?.role === 'admin'
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.roles?.includes('admin') === true
   const { rows, error, setError, loading, reload } = useList<Role>('roles')
   const [edit, setEdit] = useState<Partial<Role> | null>(null)
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([])
@@ -164,10 +164,10 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
     <Head title="Manage Roles" addLabel="New Role" onAdd={isAdmin ? openNew : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
     <div className="toolbar"><label className="search"><input aria-label="Search roles" placeholder="Search role name or identifier" value={search} onChange={e => setSearch(e.target.value)} /></label><button className="secondary-btn" onClick={reload}>Refresh</button></div>
-    <TableWrap><TableHead><Th>Role</Th><Th>Description</Th><Th>Type</Th><Th>Status</Th>{isAdmin && <Th>Action</Th>}</TableHead>
-      <tbody>{visible.map(r => <tr key={r.id}><td>{r.name}</td><td>{r.description}</td><td>{r.is_system ? 'System' : 'Custom'}</td><td>{r.is_active ? 'Active' : 'Archived'}</td>
+    <TableWrap><TableHead><Th>Role</Th><Th>Description</Th><Th>Assigned users</Th><Th>Permissions</Th><Th>Type</Th><Th>Status</Th>{isAdmin && <Th>Action</Th>}</TableHead>
+      <tbody>{visible.map(r => <tr key={r.id}><td>{r.name}</td><td>{r.description}</td><td>{r.assigned_users ?? 0}</td><td>{r.permission_count ?? 0}</td><td>{r.is_system ? 'System' : 'Custom'}</td><td>{r.is_active ? 'Active' : 'Archived'}</td>
         {isAdmin && <td style={{ whiteSpace: 'nowrap' }}>{!r.is_system && <><button className="edit-btn" onClick={() => void openEdit(r)}><Pencil size={14} /> Edit</button> <button className="edit-btn" onClick={() => void openEdit(r, true)}>Duplicate</button> <button className="edit-btn" onClick={() => master.save('roles', r.id, { is_active: r.is_active ? 0 : 1 }).then(reload).catch(e => setError(e.message))}>{r.is_active ? 'Archive' : 'Restore'}</button> <button className="edit-btn" onClick={() => confirmDelete('roles', r.id, r.name, setError, reload)}><Trash2 size={14} /> Delete</button></>}</td>}</tr>)}
-        {!visible.length && <tr><td colSpan={isAdmin ? 5 : 4}>{loading ? 'Loadingâ€¦' : 'No roles found.'}</td></tr>}</tbody></TableWrap>
+        {!visible.length && <tr><td colSpan={isAdmin ? 7 : 6}>{loading ? 'Loadingâ€¦' : 'No roles found.'}</td></tr>}</tbody></TableWrap>
   </section>
     {edit && <Modal title={edit.id ? 'Edit Role' : 'New Role'} onClose={() => setEdit(null)} saving={saving || permissionLoading} error={roleError} onSave={saveRole}>
       <Input label="Role name (lowercase, underscores)" required value={edit.name} onChange={setRoleField('name')} /><Input label="Description" value={edit.description} onChange={setRoleField('description')} />
@@ -184,14 +184,23 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
 
 /* ---------------- Users ---------------- */
 export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
-  const isAdmin = currentUser?.role === 'admin'
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.roles?.includes('admin') === true
   const users = useList<User>('users'); const roles = useList<Role>('roles'); const orgs = useList<Org>('organizations')
   const [edit, setEdit] = useState<(Partial<User> & { password?: string }) | null>(null)
   const save = useSave('users', () => setEdit(null), users.reload)
   const orgName = (id: number | null) => orgs.rows.find(o => o.OrganizationID === id)?.Name ?? (id ? `#${id}` : 'â€”')
   const roleOptions: [string, string][] = roles.rows.filter(r => r.is_active && (isAdmin || r.name !== 'admin')).map(r => [r.name, r.name])
   const set = (k: keyof User | 'password') => (v: string) => setEdit(e => ({ ...e, [k]: v }))
-  const startNew = () => setEdit({ role: roleOptions.find(([n]) => n === 'viewer')?.[0] ?? roleOptions[0]?.[0] ?? '', organization_id: isAdmin ? null : currentUser?.organizationId ?? null, is_active: 1 })
+  const startNew = () => {
+    const role = roleOptions.find(([n]) => n === 'viewer')?.[0] ?? roleOptions[0]?.[0] ?? ''
+    setEdit({ role, roles: role ? [role] : [], organization_id: isAdmin ? null : currentUser?.organizationId ?? null, is_active: 1 })
+  }
+  const toggleAssignedRole = (role: string) => setEdit(current => {
+    if (!current) return current
+    const assigned = current.roles ?? (current.role ? [current.role] : [])
+    const roles = assigned.includes(role) ? assigned.filter(value => value !== role) : [...assigned, role]
+    return {...current, roles, role: roles.includes('admin') ? 'admin' : (roles.includes(current.role ?? '') ? current.role : roles[0] ?? '')}
+  })
   const toggleUserStatus = async (user: User) => {
     const active = !user.is_active
     if (!window.confirm(`${active ? 'Activate' : 'Deactivate'} ${user.display_name || user.email}?`)) return
@@ -201,16 +210,22 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
     <Head title="Manage Users" addLabel="New User" onAdd={startNew} />
     {(users.error || roles.error) && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{users.error || roles.error}</div>}
-    <TableWrap><TableHead><Th>Name</Th><Th>Email</Th><Th>Username</Th><Th>Organization</Th><Th>Role</Th><Th>Status</Th><Th>Action</Th></TableHead>
-      <tbody>{users.rows.map(u => <tr key={u.id}><td>{u.display_name}</td><td>{u.email}</td><td>{u.username}</td><td>{orgName(u.organization_id)}</td><td>{u.role}</td><td>{u.is_active ? 'Active' : 'Inactive'}</td>
+    <TableWrap><TableHead><Th>Name</Th><Th>Email</Th><Th>Username</Th><Th>Organization</Th><Th>Roles</Th><Th>Status</Th><Th>Action</Th></TableHead>
+      <tbody>{users.rows.map(u => <tr key={u.id}><td>{u.display_name}</td><td>{u.email}</td><td>{u.username}</td><td>{orgName(u.organization_id)}</td><td>{(u.roles?.length ? u.roles : [u.role]).join(', ')}</td><td>{u.is_active ? 'Active' : 'Inactive'}</td>
         <td style={{ whiteSpace: 'nowrap' }}><button className="edit-btn" onClick={() => setEdit({ ...u, password: '' })}><Pencil size={14} /> Edit</button>{String(u.id) !== String(currentUser?.id) && <> <button className="edit-btn" onClick={() => void toggleUserStatus(u)}>{u.is_active ? 'Deactivate' : 'Activate'}</button></>}</td></tr>)}
         {!users.rows.length && <tr><td colSpan={7}>{users.loading ? 'Loadingâ€¦' : 'No users found.'}</td></tr>}</tbody></TableWrap>
   </section>
-    {edit && <Modal title={edit.id ? 'Edit User' : 'New User'} onClose={() => setEdit(null)} saving={save.saving} error={save.error} onSave={() => save.run(edit.id ?? null, { ...edit, password: edit.password || undefined })}>
+    {edit && <Modal title={edit.id ? 'Edit User' : 'New User'} onClose={() => setEdit(null)} saving={save.saving} error={save.error} onSave={() => save.run(edit.id ?? null, { ...edit, roles: edit.roles ?? (edit.role ? [edit.role] : []), role: edit.roles?.includes('admin') ? 'admin' : edit.roles?.[0] ?? edit.role, password: edit.password || undefined })}>
       <Input label="Display name" value={edit.display_name} onChange={set('display_name')} /><Input label="Email" required type="email" value={edit.email} onChange={set('email')} /><Input label="Username (defaults to email)" value={edit.username} onChange={set('username')} />
       <Input label={edit.id ? 'New password (leave blank to keep)' : 'Password (min 8 characters)'} required={!edit.id} type="password" value={edit.password} onChange={set('password')} />
-      <Select label="Role" value={edit.role} onChange={set('role')} options={roleOptions} />
-      {edit.role !== 'admin' && (isAdmin
+      <fieldset style={{ border: '1px solid #d5deea', borderRadius: 8, padding: 12 }}>
+        <legend style={{ padding: '0 6px', fontWeight: 700 }}>Assigned roles</legend>
+        {roleOptions.map(([role, label]) => <label key={role} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontWeight: 400 }}>
+          <input type="checkbox" checked={(edit.roles ?? (edit.role ? [edit.role] : [])).includes(role)} onChange={() => toggleAssignedRole(role)} />
+          {label}
+        </label>)}
+      </fieldset>
+      {!(edit.roles ?? (edit.role ? [edit.role] : [])).includes('admin') && (isAdmin
         ? <Select label="Organization" value={edit.organization_id ?? ''} onChange={v => setEdit(e => ({ ...e, organization_id: v ? Number(v) : null }))} options={[['', 'Select organization'], ...orgs.rows.map<[number, string]>(o => [o.OrganizationID, o.Name])]} />
         : <Input label="Organization" disabled value={currentUser?.organizationName} />)}
       <Select label="Status" value={edit.is_active ?? 1} onChange={v => setEdit(e => ({ ...e, is_active: Number(v) }))} options={[[1, 'Active'], [0, 'Inactive']]} />

@@ -50,19 +50,35 @@ router.get('/activity', async (req, res, next) => { try {
   const admin = isPlatformAdmin(req.user);
   const entityType = String(req.query.entityType || '');
   if (!entityType) return res.status(400).json({error: 'entityType is required'});
-  const activityArea = permissionAreaForEntity(entityType);
+  const tenantHistory = entityType === 'tenant-history';
+  const activityArea = tenantHistory ? 'tenants' : permissionAreaForEntity(entityType);
   const permissions = await permissionsForUser(req.user);
   if (!admin && (!activityArea || !hasPermission(permissions, `${activityArea}.history`))) {
     return res.status(403).json({error: 'You do not have permission to view this history'});
   }
+  if (tenantHistory && !req.query.entityId) return res.status(400).json({error: 'entityId is required for tenant history'});
   const orgClause = admin ? '' : ' WHERE OrganizationID = ?';
   const params = admin ? [] : [req.user.organizationId];
-  const conditions = [];
-  conditions.push('EntityType = ?'); params.push(entityType.slice(0, 80));
-  if (req.query.entityId) { conditions.push('EntityID = ?'); params.push(String(req.query.entityId).slice(0, 100)); }
-  const where = conditions.length
-    ? `${orgClause ? ' WHERE OrganizationID = ? AND ' : ' WHERE '}${conditions.join(' AND ')}`
-    : orgClause;
+  let where;
+  if (tenantHistory) {
+    const tenantId = String(req.query.entityId).slice(0, 100);
+    where = `${orgClause ? ' WHERE OrganizationID = ? AND ' : ' WHERE '}(
+      (EntityType = 'tenants' AND EntityID = ?)
+      OR (EntityType = 'tenant-leases' AND EntityID IN (
+        SELECT CAST(LeaseID AS CHAR) FROM PropertyLease WHERE TenantID = ?
+      ))
+      OR (EntityType = 'tenant-lease-schedule' AND EntityID IN (
+        SELECT CAST(s.ScheduleID AS CHAR) FROM LeaseSchedule s
+        JOIN PropertyLease l ON l.LeaseID = s.LeaseID WHERE l.TenantID = ?
+      ))
+    )`;
+    params.push(tenantId, tenantId, tenantId);
+  } else {
+    const conditions = ['EntityType = ?'];
+    params.push(entityType.slice(0, 80));
+    if (req.query.entityId) { conditions.push('EntityID = ?'); params.push(String(req.query.entityId).slice(0, 100)); }
+    where = `${orgClause ? ' WHERE OrganizationID = ? AND ' : ' WHERE '}${conditions.join(' AND ')}`;
+  }
   const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 50));
   const [rows] = await pool.query(
     `SELECT ActivityID,OrganizationID,EntityType,EntityID,Action,Changes,ActorID,ActorEmail,CreatedAt

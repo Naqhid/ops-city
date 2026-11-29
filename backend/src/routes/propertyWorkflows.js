@@ -107,6 +107,7 @@ async function saveLease(req, entityType, body, previous = null) {
     if (!owners.length) throw bad('Owner does not belong to this organization');
   } else {
     tenant = await loadTenant(req, body.TenantID ?? previous?.TenantID);
+    if (!tenant.UnitID) throw bad('Allocate the tenant to a unit before creating a lease');
     if (status === 'Active' && String(tenant.Status).toLowerCase() !== 'active') throw bad('An active lease requires an active tenant');
     unitId = tenant.UnitID;
     organizationId = tenant.OrganizationID;
@@ -226,6 +227,34 @@ router.post('/leases/:entityType', requireWriteAccess, async (req, res, next) =>
   const permissions = await permissionsForUser(req.user);
   if (!hasPermission(permissions, `${area}.create`)) return res.status(403).json({error: 'You do not have permission to create leases'});
   const lease = await saveLease(req, req.params.entityType, req.body || {});
+  res.status(201).json({data: lease});
+} catch (e) { next(e); } });
+
+router.post('/leases/:leaseId/renew', requireWriteAccess, async (req, res, next) => { try {
+  const previous = await loadLease(req, req.params.leaseId);
+  const permissions = await permissionsForUser(req.user);
+  const area = entityAreas[previous.EntityType];
+  if (!hasPermission(permissions, `${area}.renew`)) return res.status(403).json({error: 'You do not have permission to renew this lease'});
+  const body = {
+    OrganizationID: previous.OrganizationID,
+    BuildingID: previous.BuildingID,
+    TenantID: previous.TenantID,
+    OwnerID: previous.OwnerID,
+    Status: req.body?.Status ?? 'Draft',
+    StartDate: req.body?.StartDate ?? String(previous.EndDate).slice(0, 10),
+    EndDate: req.body?.EndDate ?? String(previous.EndDate).slice(0, 10),
+    NoticePeriod: req.body?.NoticePeriod ?? previous.NoticePeriod,
+    NoticePeriodType: req.body?.NoticePeriodType ?? previous.NoticePeriodType,
+    NoticeDate: req.body?.NoticeDate ?? previous.NoticeDate,
+    RenewalDate: req.body?.RenewalDate ?? null,
+    MonthlyRent: req.body?.MonthlyRent ?? previous.MonthlyRent,
+    Currency: req.body?.Currency ?? previous.Currency,
+    SecurityDeposit: req.body?.SecurityDeposit ?? previous.SecurityDeposit,
+    PaymentMethod: req.body?.PaymentMethod ?? previous.PaymentMethod,
+    Reference: req.body?.Reference ?? previous.Reference,
+    Description: req.body?.Description ?? previous.Description,
+  };
+  const lease = await saveLease(req, previous.EntityType, body);
   res.status(201).json({data: lease});
 } catch (e) { next(e); } });
 

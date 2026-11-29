@@ -2,7 +2,7 @@ import {Router} from 'express';
 import bcrypt from 'bcryptjs';
 import {pool} from '../db.js';
 import {requireAuth, requireRole, isPlatformAdmin} from '../middleware/auth.js';
-import {appendActivity, permissionCatalog, permissionsForUser, requirePermission} from '../permissions.js';
+import {appendActivity, hasPermission, permissionCatalog, permissionsForUser, requirePermission} from '../permissions.js';
 
 // Master setup: organizations, roles and users. These drive row-level data isolation.
 // Platform admin ('admin'): everything. Organization admin ('org_admin'): users of own organization only.
@@ -116,7 +116,13 @@ router.delete('/organizations/:id', requireRole('admin'), async (req, res, next)
 
 /* ---------- Roles ---------- */
 router.get('/roles', requireRole('admin', 'org_admin'), requirePermission('roles.view'), async (req, res, next) => { try {
-  const [rows] = await pool.query('SELECT id,name,description,is_system,is_active FROM app_roles ORDER BY id');
+  const [rows] = await pool.query(
+    `SELECT r.id,r.name,r.description,r.is_system,r.is_active,
+       COUNT(DISTINCT ur.user_id) assigned_users,
+       (SELECT COUNT(*) FROM app_role_permissions p WHERE p.role_id = r.id) permission_count
+     FROM app_roles r LEFT JOIN app_user_roles ur ON ur.role_id = r.id
+     GROUP BY r.id ORDER BY r.id`
+  );
   res.json({data: rows});
 } catch (e) { next(e); } });
 const roleName = v => { const n = str(v, 40).toLowerCase(); if (!/^[a-z][a-z0-9_]{1,39}$/.test(n)) throw bad('Role name must be 2-40 characters: lowercase letters, digits and underscores, starting with a letter'); return n; };
@@ -176,6 +182,10 @@ router.put('/roles/:id', requireRole('admin'), async (req, res, next) => { try {
   let updated;
   try {
     await conn.beginTransaction();
+    if (cur[0].is_active && !active) {
+      const [assigned] = await conn.query('SELECT COUNT(*) count FROM app_user_roles WHERE role_id = ?', [req.params.id]);
+      if (Number(assigned[0].count)) throw bad('Reassign users before archiving this role', 409);
+    }
     await conn.query('UPDATE app_roles SET name = ?, description = ?, is_active = ? WHERE id = ?', [name, req.body?.description !== undefined ? str(req.body.description, 255) || null : cur[0].description, active, req.params.id]);
     if (name !== cur[0].name) await conn.query('UPDATE app_users SET role = ? WHERE role = ?', [name, cur[0].name]);
     if (permissions) {
@@ -194,7 +204,7 @@ router.delete('/roles/:id', requireRole('admin'), async (req, res, next) => { tr
   const [cur] = await pool.query('SELECT * FROM app_roles WHERE id = ?', [req.params.id]);
   if (!cur.length) throw bad('Role not found', 404);
   if (cur[0].is_system) throw bad('System roles cannot be deleted', 409);
-  const [u] = await pool.query('SELECT COUNT(*) n FROM app_users WHERE role = ?', [cur[0].name]);
+  const [u] = await pool.query('SELECT COUNT(*) n FROM app_user_roles WHERE role_id = ?', [req.params.id]);
   if (u[0].n) throw bad('Role is assigned to users. Reassign them first.', 409);
   await pool.query('DELETE FROM app_roles WHERE id = ?', [req.params.id]);
   await audit(req, 'roles', req.params.id, 'delete', {before: cur[0]});
@@ -203,78 +213,156 @@ router.delete('/roles/:id', requireRole('admin'), async (req, res, next) => { tr
 
 /* ---------- Users ---------- */
 const USER_COLS = 'id,email,username,display_name,role,organization_id,is_active,created_at';
+async function assignedRoleNames(userId, connection = pool) {
+  const [rows] = await connection.query(
+    `SELECT r.name FROM app_user_roles ur JOIN app_roles r ON r.id = ur.role_id
+     WHERE ur.user_id = ? ORDER BY r.name`,
+    [userId]
+  );
+  return rows.map(row => row.name);
+}
+async function hydrateUser(user, connection = pool) {
+  const roles = await assignedRoleNames(user.id, connection);
+  return {...user, roles: roles.length ? roles : [user.role]};
+}
 router.get('/users', requirePermission('users.view'), async (req, res, next) => { try {
   const admin = isPlatformAdmin(req.user);
   const [rows] = await pool.query(`SELECT ${USER_COLS} FROM app_users${admin ? '' : ' WHERE organization_id = ?'} ORDER BY id DESC`, admin ? [] : [req.user.organizationId]);
-  res.json({data: rows});
+  const data = await Promise.all(rows.map(row => hydrateUser(row)));
+  res.json({data});
 } catch (e) { next(e); } });
 
 // Validates role/organization against the caller's authority and returns the values to store.
-async function resolveRoleOrg(req, role, organizationId) {
+async function resolveRoleOrg(req, requestedRoles, organizationId, connection = pool) {
   const admin = isPlatformAdmin(req.user);
-  const [r] = await pool.query('SELECT 1 FROM app_roles WHERE name = ? AND is_active = 1', [role]);
-  if (!r.length) throw bad('Unknown role');
-  if (!admin && role === 'admin') throw bad('Only a platform admin can assign the admin role', 403);
+  const roles = [...new Set(requestedRoles.map(value => str(value, 40).toLowerCase()).filter(Boolean))];
+  if (!roles.length) throw bad('Assign at least one role');
+  const [rows] = await connection.query('SELECT name,is_active FROM app_roles WHERE name IN (?) FOR UPDATE', [roles]);
+  if (rows.length !== roles.length) throw bad('One or more selected roles do not exist');
+  if (rows.some(row => !row.is_active)) throw bad('Archived roles cannot be assigned');
+  if (!admin && roles.includes('admin')) throw bad('Only a platform admin can assign the admin role', 403);
   let org = admin ? (organizationId === '' || organizationId === undefined ? null : Number(organizationId)) : req.user.organizationId;
-  if (role === 'admin') org = null;
+  if (roles.includes('admin')) org = null;
   else {
     if (!org) throw bad('Organization is required for this role');
-    const [o] = await pool.query('SELECT 1 FROM Organization WHERE OrganizationID = ?', [org]);
+    const [o] = await connection.query('SELECT 1 FROM Organization WHERE OrganizationID = ?', [org]);
     if (!o.length) throw bad('Organization not found');
   }
-  return org;
+  return {roles, organizationId: org};
 }
 function checkPassword(p) { if (typeof p !== 'string' || p.length < 8 || p.length > 128) throw bad('Password must be 8-128 characters'); }
+async function assertCanAssignRoles(req) {
+  if (isPlatformAdmin(req.user)) return;
+  const permissions = await permissionsForUser(req.user);
+  if (!hasPermission(permissions, 'users.assign_roles')) throw bad('You do not have permission to assign roles', 403);
+}
 async function loadManageable(req, id) {
   const [rows] = await pool.query(`SELECT ${USER_COLS} FROM app_users WHERE id = ?`, [id]);
   const u = rows[0];
+  const roles = u ? await assignedRoleNames(u.id) : [];
   // Out-of-scope users look like they do not exist.
-  if (!u || (!isPlatformAdmin(req.user) && (u.organization_id !== req.user.organizationId || u.role === 'admin'))) throw bad('User not found', 404);
-  return u;
+  if (!u || (!isPlatformAdmin(req.user) && (u.organization_id !== req.user.organizationId || roles.includes('admin')))) throw bad('User not found', 404);
+  return {...u, roles: roles.length ? roles : [u.role]};
 }
 router.post('/users', requirePermission('users.create'), async (req, res, next) => { try {
   const b = req.body || {}, email = str(b.email, 254).toLowerCase(), username = str(b.username, 80).toLowerCase() || email;
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('A valid email is required');
   checkPassword(b.password);
-  const role = str(b.role, 40).toLowerCase(), org = await resolveRoleOrg(req, role, b.organization_id);
-  const [activeRole] = await pool.query('SELECT 1 FROM app_roles WHERE name = ? AND is_active = 1', [role]);
-  if (!activeRole.length) throw bad('Role is inactive or unknown');
+  await assertCanAssignRoles(req);
   const hash = await bcrypt.hash(b.password, 12);
-  const [r] = await pool.query('INSERT INTO app_users (email,username,password_hash,display_name,role,organization_id,is_active) VALUES (?,?,?,?,?,?,?)', [email, username, hash, str(b.display_name, 160) || null, role, org, b.is_active === false || b.is_active === 0 ? 0 : 1]);
-  const created = await loadManageable(req, r.insertId);
-  await audit(req, 'users', r.insertId, 'create', {after: created}, org);
+  const conn = await pool.getConnection();
+  let created;
+  try {
+    await conn.beginTransaction();
+    const {roles, organizationId} = await resolveRoleOrg(req, Array.isArray(b.roles) ? b.roles : [b.role], b.organization_id, conn);
+    const requestedPrimary = str(b.role, 40).toLowerCase();
+    const primaryRole = roles.includes('admin') ? 'admin' : (roles.includes(requestedPrimary) ? requestedPrimary : roles[0]);
+    const [r] = await conn.query(
+      'INSERT INTO app_users (email,username,password_hash,display_name,role,organization_id,is_active) VALUES (?,?,?,?,?,?,?)',
+      [email, username, hash, str(b.display_name, 160) || null, primaryRole, organizationId, b.is_active === false || b.is_active === 0 ? 0 : 1]
+    );
+    await conn.query(
+      'INSERT INTO app_user_roles (user_id,role_id,assigned_by) SELECT ?,id,? FROM app_roles WHERE name IN (?)',
+      [r.insertId, req.user.id, roles]
+    );
+    const [rows] = await conn.query(`SELECT ${USER_COLS} FROM app_users WHERE id = ?`, [r.insertId]);
+    created = {...rows[0], roles};
+    await appendActivity(conn, {organizationId, entityType: 'users', entityId: r.insertId, action: 'create', changes: {after: created}, user: req.user});
+    await conn.commit();
+  } catch (e) { await conn.rollback(); throw e; }
+  finally { conn.release(); }
   res.status(201).json({data: created});
 } catch (e) { next(e); } });
 router.put('/users/:id', requirePermission('users.edit'), async (req, res, next) => { try {
   const cur = await loadManageable(req, req.params.id), b = req.body || {};
   const isSelf = String(cur.id) === String(req.user.id);
-  const role = b.role !== undefined ? str(b.role, 40).toLowerCase() : cur.role;
-  if (isSelf && role !== cur.role) throw bad('You cannot change your own role', 409);
+  const requestedRoles = Array.isArray(b.roles) ? b.roles : b.role !== undefined ? [b.role] : cur.roles;
+  const normalizedRequested = [...new Set(requestedRoles.map(value => str(value, 40).toLowerCase()).filter(Boolean))];
+  const assignmentsChanged = normalizedRequested.length !== cur.roles.length || normalizedRequested.some(role => !cur.roles.includes(role));
+  if (isSelf && assignmentsChanged) throw bad('You cannot change your own role assignments', 409);
   if (isSelf && (b.is_active === false || b.is_active === 0)) throw bad('You cannot deactivate your own account', 409);
-  if (role !== cur.role && !isPlatformAdmin(req.user)) {
-    const permissions = await permissionsForUser(req.user);
-    if (!permissions.includes('*') && !permissions.includes('users.assign_roles')) throw bad('You do not have permission to assign roles', 403);
-  }
+  if (assignmentsChanged) await assertCanAssignRoles(req);
   const nextActive = b.is_active === undefined ? Boolean(cur.is_active) : !(b.is_active === false || b.is_active === 0 || b.is_active === '0');
   if (b.is_active !== undefined && nextActive !== Boolean(cur.is_active)) {
     const permissions = await permissionsForUser(req.user);
-    if (!permissions.includes('*') && !permissions.includes('users.deactivate')) throw bad('You do not have permission to change user status', 403);
+    if (!hasPermission(permissions, 'users.deactivate')) throw bad('You do not have permission to change user status', 403);
   }
-  if (cur.role === 'admin' && cur.is_active && (role !== 'admin' || !nextActive)) {
-    const [admins] = await pool.query("SELECT COUNT(*) count FROM app_users WHERE role = 'admin' AND is_active = 1");
-    if (Number(admins[0].count) <= 1) throw bad('Assign another active Super Administrator before changing this account', 409);
-  }
-  const org = await resolveRoleOrg(req, role, b.organization_id !== undefined ? b.organization_id : cur.organization_id);
-  if (isSelf && org !== cur.organization_id) throw bad('You cannot change your own organization', 409);
-  const sets = ['role = ?', 'organization_id = ?'], params = [role, org];
-  if (b.display_name !== undefined) { sets.push('display_name = ?'); params.push(str(b.display_name, 160) || null); }
-  if (b.email !== undefined) { const email = str(b.email, 254).toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('A valid email is required'); sets.push('email = ?'); params.push(email); }
-  if (b.username !== undefined) { sets.push('username = ?'); params.push(str(b.username, 80).toLowerCase()); }
-  if (b.is_active !== undefined) { sets.push('is_active = ?'); params.push(nextActive ? 1 : 0); }
-  if (b.password) { checkPassword(b.password); sets.push('password_hash = ?'); params.push(await bcrypt.hash(b.password, 12)); }
-  await pool.query(`UPDATE app_users SET ${sets.join(', ')} WHERE id = ?`, [...params, cur.id]);
-  const updated = await loadManageable(req, cur.id);
-  await audit(req, 'users', cur.id, 'update', {before: cur, after: updated}, updated.organization_id);
+  const requestedPrimary = str(b.role, 40).toLowerCase();
+  const primaryRole = normalizedRequested.includes('admin') ? 'admin' :
+    (normalizedRequested.includes(requestedPrimary) ? requestedPrimary :
+      (normalizedRequested.includes(cur.role) ? cur.role : normalizedRequested[0]));
+  const email = b.email === undefined ? cur.email : str(b.email, 254).toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('A valid email is required');
+  if (b.password) checkPassword(b.password);
+  const passwordHash = b.password ? await bcrypt.hash(b.password, 12) : null;
+  const conn = await pool.getConnection();
+  let updated;
+  try {
+    await conn.beginTransaction();
+    const {roles, organizationId} = await resolveRoleOrg(
+      req,
+      normalizedRequested,
+      b.organization_id !== undefined ? b.organization_id : cur.organization_id,
+      conn
+    );
+    if (isSelf && organizationId !== cur.organization_id) throw bad('You cannot change your own organization', 409);
+    const [activeAdmins] = await conn.query(
+      `SELECT u.id FROM app_users u
+       JOIN app_user_roles ur ON ur.user_id = u.id
+       JOIN app_roles r ON r.id = ur.role_id
+       WHERE r.name = 'admin' AND r.is_active = 1 AND u.is_active = 1 FOR UPDATE`
+    );
+    const removesActiveAdmin = Boolean(cur.is_active) && cur.roles.includes('admin') && (!nextActive || !roles.includes('admin'));
+    if (removesActiveAdmin && activeAdmins.length <= 1) {
+      throw bad('Assign another active Super Administrator before changing this account', 409);
+    }
+    const fields = ['role = ?', 'organization_id = ?', 'email = ?'];
+    const params = [primaryRole, organizationId, email];
+    if (b.display_name !== undefined) { fields.push('display_name = ?'); params.push(str(b.display_name, 160) || null); }
+    if (b.username !== undefined) { fields.push('username = ?'); params.push(str(b.username, 80).toLowerCase()); }
+    if (b.is_active !== undefined) { fields.push('is_active = ?'); params.push(nextActive ? 1 : 0); }
+    if (passwordHash) { fields.push('password_hash = ?'); params.push(passwordHash); }
+    await conn.query(`UPDATE app_users SET ${fields.join(', ')} WHERE id = ?`, [...params, cur.id]);
+    if (assignmentsChanged) {
+      await conn.query('DELETE FROM app_user_roles WHERE user_id = ?', [cur.id]);
+      await conn.query(
+        'INSERT INTO app_user_roles (user_id,role_id,assigned_by) SELECT ?,id,? FROM app_roles WHERE name IN (?)',
+        [cur.id, req.user.id, roles]
+      );
+    }
+    const [rows] = await conn.query(`SELECT ${USER_COLS} FROM app_users WHERE id = ?`, [cur.id]);
+    updated = {...rows[0], roles};
+    await appendActivity(conn, {
+      organizationId,
+      entityType: 'users',
+      entityId: cur.id,
+      action: 'update',
+      changes: {before: cur, after: updated, ...(assignmentsChanged ? {assignedRoles: {before: cur.roles, after: roles}} : {})},
+      user: req.user,
+    });
+    await conn.commit();
+  } catch (e) { await conn.rollback(); throw e; }
+  finally { conn.release(); }
   res.json({data: updated});
 } catch (e) { next(e); } });
 router.delete('/users/:id', requireRole('admin'), async (req, res, next) => { try {

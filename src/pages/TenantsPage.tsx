@@ -17,6 +17,7 @@ type RentRow = {
   posted?: boolean;
 };
 type TenantDocument = { id: number; name: string; type: string; title: string; updatedDate: string };
+type ActivityRow = { ActivityID: number; EntityType: string; EntityID: string; Action: string; Changes: unknown; ActorEmail: string; CreatedAt: string };
 
 const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 const inputClass = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100";
@@ -25,9 +26,12 @@ const cardClass = "rounded-2xl border border-slate-200 bg-white shadow-sm";
 
 function dateForInput(value: unknown): string {
   const text = String(value ?? "").slice(0, 10);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const parsed = new Date(`${text}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === text ? text : "";
+  }
   const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
-  return match ? `${match[3]}-${match[2]}-${match[1]}` : "";
+  return match ? dateForInput(`${match[3]}-${match[2]}-${match[1]}`) : "";
 }
 function databaseDate(value: string): string {
   const iso = dateForInput(value);
@@ -143,12 +147,14 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   useEffect(() => { void loadDirectory(); }, []);
   const [selectedBuilding, setSelectedBuilding] = useState<Building | null>(null);
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
-  const [tab, setTab] = useState<"Tenant" | "Other Details" | "Transactions">("Tenant");
+  const [tab, setTab] = useState<"Tenant" | "Other Details" | "Transactions" | "History">("Tenant");
   const [buildingSearch, setBuildingSearch] = useState("");
   const [tenantSearch, setTenantSearch] = useState("");
   const [form, setForm] = useState<Record<string, string>>({});
   const [rentRows, setRentRows] = useState<RentRow[]>([]);
   const [tenantLease, setTenantLease] = useState<Record<string, any> | null>(null);
+  const [renewalLeaseId, setRenewalLeaseId] = useState<number | null>(null);
+  const [activityRows, setActivityRows] = useState<ActivityRow[]>([]);
   const [showRentModal, setShowRentModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
@@ -170,7 +176,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     const occupiedIds = new Set(tenants.filter(t => t.id !== selectedTenant?.id && !["inactive", "vacated", "terminated", "closed"].includes(t.status.toLowerCase())).map(t => t.unitCode));
     return unitRows.filter(u => floorIds.has(String(u.Floor_FloorID)) && !occupiedIds.has(String(u.UnitID)))
       .map(u => ({label: `${String(u.UnitName ?? `Unit ${u.UnitID}`)}${u.UnitCode ? ` (${u.UnitCode})` : ""}`, value: String(u.UnitID)}));
-  }, [floorRows, unitRows, selectedBuilding, selectedTenant, tenants, form.unitId]);
+  }, [floorRows, unitRows, selectedBuilding, selectedTenant, tenants]);
 
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2800); };
   const updateForm = (key: string, value: string) => setForm(prev => ({ ...prev, [key]: value }));
@@ -207,20 +213,26 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     setRentRows(schedules.data.map(rentFromRow));
     } finally { setLeaseLoading(false); }
   };
+  const loadTenantHistory = async (tenantId: number) => {
+    const response = await apiRequest<{data: ActivityRow[]}>(`/activity?entityType=tenant-history&entityId=${tenantId}&limit=100`);
+    setActivityRows(response.data);
+  };
   const openTenant = (tenant: Tenant) => {
     setSelectedTenant(tenant); setTab("Tenant");
     const row = tenant.raw;
     setForm({
       organization: "", building: selectedBuilding?.name ?? "", buildingNumber: "", zone: "", street: "", address1: "", address2: "", city: "",
       unit: tenant.unit, unitId: tenant.unitCode, floorId: tenant.floorCode,
-      status: tenant.status, type: tenant.type, tenantName: tenant.name, idType: String(row.IDType ?? ""), idNumber: String(row.ID ?? ""), idExpiry: dateForInput(row.ExpiryDate),
-      nationality: "", contactNo: String(row.ContactNo ?? ""), contactEmail: String(row.ContactEmail ?? ""), natureOfWork: String(row.NatureOfEmployement ?? ""), company: String(row.EmployementOrganization ?? ""), companyContact: "", rent: row.IsRent ? "Yes" : "No", utilities: "", maintenance: "",
-      gender: "", dateOfBirth: "", maritalStatus: "", passportNo: "", passportExpiry: "", visaNo: "", visaExpiry: "",
+      status: tenant.status.toLowerCase() === "inactive" ? "InActive" : tenant.status, type: tenant.type, tenantName: tenant.name, idType: String(row.IDType ?? ""), idNumber: String(row.ID ?? ""), idExpiry: dateForInput(row.ExpiryDate),
+      nationality: String(row.Nationality ?? ""), contactNo: String(row.ContactNo ?? ""), contactEmail: String(row.ContactEmail ?? ""), natureOfWork: String(row.NatureOfEmployement ?? ""), company: String(row.EmployementOrganization ?? ""), companyContact: String(row.CompanyContact ?? ""), rent: row.IsRent ? "Yes" : "No", utilities: String(row.UtilitiesResponsibility ?? ""), maintenance: String(row.MaintenanceResponsibility ?? ""),
+      gender: String(row.Gender ?? ""), dateOfBirth: dateForInput(row.DateOfBirth), maritalStatus: String(row.MaritalStatus ?? ""), passportNo: String(row.PassportNo ?? ""), passportExpiry: dateForInput(row.PassportExpiry), visaNo: String(row.VisaNo ?? ""), visaExpiry: dateForInput(row.VisaExpiry),
       referenceName: String(row.RefereeName ?? ""), referenceAddress: String(row.RefereeAddress ?? ""), referenceId: String(row.RefereeID ?? ""), referencePhone: String(row.RefereePhone ?? ""), referenceCompany: String(row.RefereeCompany ?? ""), referenceEmail: String(row.RefereeEmail ?? ""), referenceComments: String(row.RefereeComments ?? ""),
-      previousBuilding: "", previousAddress: "", previousStart: "", previousEnd: "", previousComments: "",
+      previousBuilding: String(row.PreviousBuilding ?? ""), previousAddress: String(row.PreviousAddress ?? ""), previousStart: dateForInput(row.PreviousStartDate), previousEnd: dateForInput(row.PreviousEndDate), previousComments: String(row.PreviousComments ?? ""),
       brokerName: String(row.BrokerName ?? ""), brokerPaymentMethod: String(row.BrokerPayMethod ?? "Cheque"), brokerId: String(row.BrokerID ?? ""), brokerPayDate: dateForInput(row.BrokerDate), brokerCost: String(row.BrokerCost ?? ""), brokerReference: String(row.BrokerReference ?? ""),
     });
     setTenantLease(null);
+    setRenewalLeaseId(null);
+    setActivityRows([]);
     setSchedule({years:"",months:"",days:"",start:"",end:"",status:"Draft",noticePeriod:"",noticeUnit:"Months",noticeDate:"",monthlyRent:"",method:"Cheque",currency:"QAR",securityDeposit:""});
     setRentRows([]);
     setAttachments([]);
@@ -235,6 +247,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
           updatedDate: dateForInput(row.UpdatedDate),
         }))))
         .catch(e => notify(`Could not load tenant documents: ${e instanceof Error ? e.message : "request failed"}`));
+      void loadTenantHistory(tenant.id).catch(e => notify(`Could not load tenant history: ${e instanceof Error ? e.message : "request failed"}`));
     }
   };
   const startNewTenant = () => {
@@ -247,7 +260,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     }
   };
   const saveTenant = async (): Promise<Tenant | null> => {
-    if (!selectedBuilding?.recordId || !form.tenantName?.trim() || !form.idType?.trim() || !form.idNumber?.trim() || !form.idExpiry || !form.contactEmail?.trim() || !form.unitId) {
+    if (!selectedBuilding?.recordId || !form.tenantName?.trim() || !form.idType?.trim() || !form.idNumber?.trim() || !form.idExpiry || !form.nationality?.trim() || !form.contactEmail?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contactEmail) || !form.unitId) {
       notify("Complete the required tenant identity, contact, and unit fields.");
       return null;
     }
@@ -265,10 +278,24 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
         Name: form.tenantName.trim(),
         IDRegistration: form.idNumber.trim(),
         ExpiryDate: databaseDate(form.idExpiry),
+        Nationality: form.nationality.trim(),
+        AddressLine1: form.address1 || null,
+        AddressLine2: form.address2 || null,
+        City: form.city || null,
+        Gender: form.gender || null,
+        DateOfBirth: form.dateOfBirth ? databaseDate(form.dateOfBirth) : null,
+        MaritalStatus: form.maritalStatus || null,
         ContactNo: form.contactNo || null,
         ContactEmail: form.contactEmail.trim(),
         NatureOfEmployement: form.natureOfWork || null,
         EmployementOrganization: form.company || null,
+        CompanyContact: form.companyContact || null,
+        UtilitiesResponsibility: form.utilities || null,
+        MaintenanceResponsibility: form.maintenance || null,
+        PassportNo: form.passportNo || null,
+        PassportExpiry: form.passportExpiry ? databaseDate(form.passportExpiry) : null,
+        VisaNo: form.visaNo || null,
+        VisaExpiry: form.visaExpiry ? databaseDate(form.visaExpiry) : null,
         ContractTermYears: schedule.years ? Number(schedule.years) : null,
         ContractTermMonths: schedule.months ? Number(schedule.months) : null,
         ContractTermDays: schedule.days ? Number(schedule.days) : null,
@@ -285,6 +312,11 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
         RefereeCompany: form.referenceCompany || null,
         RefereeEmail: form.referenceEmail || null,
         RefereeComments: form.referenceComments || null,
+        PreviousBuilding: form.previousBuilding || null,
+        PreviousAddress: form.previousAddress || null,
+        PreviousStartDate: form.previousStart ? databaseDate(form.previousStart) : null,
+        PreviousEndDate: form.previousEnd ? databaseDate(form.previousEnd) : null,
+        PreviousComments: form.previousComments || null,
         BrokerName: form.brokerName || null,
         BrokerID: form.brokerId || null,
         BrokerCost: form.brokerCost || null,
@@ -296,7 +328,9 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
       const saved = selectedTenant?.id
         ? await updateResource<Record<string, any>>("tenants", selectedTenant.id, payload)
         : await createResource<Record<string, any>>("tenants", payload);
-      const tenant = tenantFromRow(saved);
+      const unit = unitRows.find(row => String(row.UnitID) === String(saved.UnitID));
+      const floor = floorRows.find(row => String(row.FloorID) === String(saved.FloorID ?? unit?.Floor_FloorID));
+      const tenant = {...tenantFromRow(saved), unit: String(unit?.UnitName ?? saved.UnitID), floor: String(floor?.FloorName ?? ""), floorCode: String(saved.FloorID ?? unit?.Floor_FloorID ?? "")};
       setTenants(prev => prev.some(t => t.id === tenant.id) ? prev.map(t => t.id === tenant.id ? tenant : t) : [...prev, tenant]);
       setSelectedTenant(tenant);
       notify("Tenant saved to backend.");
@@ -324,18 +358,24 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
       && tenantLease.Status === body.Status
       && dateForInput(tenantLease.StartDate) === body.StartDate
       && dateForInput(tenantLease.EndDate) === body.EndDate
+      && Number(tenantLease.NoticePeriod ?? 0) === Number(body.NoticePeriod ?? 0)
+      && String(tenantLease.NoticePeriodType ?? "") === String(body.NoticePeriodType ?? "")
+      && dateForInput(tenantLease.NoticeDate) === String(body.NoticeDate ?? "")
       && Number(tenantLease.MonthlyRent) === body.MonthlyRent
       && String(tenantLease.Currency) === body.Currency
       && Number(tenantLease.SecurityDeposit) === body.SecurityDeposit
       && String(tenantLease.PaymentMethod ?? "") === body.PaymentMethod;
     if (sameAsCurrent) return tenantLease;
     const result = await apiRequest<{data: Record<string, any>}>(
-      tenantLease
-        ? `/workflows/leases/${tenantLease.LeaseID}`
-        : "/workflows/leases/tenant",
-      {method: tenantLease ? "PUT" : "POST", body: JSON.stringify(body)}
+      renewalLeaseId
+        ? `/workflows/leases/${renewalLeaseId}/renew`
+        : tenantLease
+          ? `/workflows/leases/${tenantLease.LeaseID}`
+          : "/workflows/leases/tenant",
+      {method: tenantLease && !renewalLeaseId ? "PUT" : "POST", body: JSON.stringify(body)}
     );
     setTenantLease(result.data);
+    setRenewalLeaseId(null);
     return result.data;
   };
   const saveAll = async () => {
@@ -414,6 +454,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     nextStart.setUTCDate(nextStart.getUTCDate() + 1);
     const nextEnd = new Date(nextStart);
     nextEnd.setUTCFullYear(nextEnd.getUTCFullYear() + 1);
+    setRenewalLeaseId(Number(tenantLease.LeaseID));
     setTenantLease(null);
     setSchedule(prev => ({...prev, start: nextStart.toISOString().slice(0, 10), end: nextEnd.toISOString().slice(0, 10), status: "Draft"}));
     notify("Renewal draft prepared. Save the tenant to create the next lease version.");
@@ -492,7 +533,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
       link.href = url;
       link.download = document.name;
       link.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { notify(`Could not download tenant document: ${e instanceof Error ? e.message : "request failed"}`); }
   };
   const showForm = (key: string, label: string, required = false, options?: (string | {label: string; value: string})[], disabled = false) => <Field label={label} value={form[key] ?? ""} onChange={v => updateForm(key, v)} required={required} options={options} disabled={disabled} />;
@@ -524,7 +565,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
       </> : <>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><button onClick={() => setSelectedTenant(null)} className="mb-2 text-sm font-semibold text-sky-700 hover:underline">← Back to tenants</button><h1 className="text-2xl font-bold text-slate-900">{selectedTenant.name}</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} / {selectedTenant.floor} / Unit {selectedTenant.unit}</p></div><div className="flex gap-2"><Button tone="light" onClick={() => { setSelectedTenant(null); }}>Close</Button><Button onClick={saveAll}>Save changes</Button></div></div>
         <div className="mb-5 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
-          {(["Tenant", "Other Details", "Transactions"] as const).map(t => <button key={t} onClick={() => setTab(t)} className={`rounded-lg px-5 py-3 text-sm font-semibold transition ${tab === t ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"}`}>{t}</button>)}
+          {(["Tenant", "Other Details", "Transactions", "History"] as const).map(t => <button key={t} onClick={() => setTab(t)} className={`rounded-lg px-5 py-3 text-sm font-semibold transition ${tab === t ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"}`}>{t}</button>)}
         </div>
 
         {tab === "Tenant" && <div className="space-y-5">
@@ -554,14 +595,18 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
               {showForm("idNumber", "ID / Reg Number", true)}
               <Field label="ID Expiry Date" type="date" value={form.idExpiry ?? ""} onChange={v => updateForm("idExpiry", v)} required/>
               {showForm("gender", "Gender", false, ["Male", "Female", "Other"])}
-              {showForm("dateOfBirth", "Date of Birth")}
+              <Field label="Date of Birth" type="date" value={form.dateOfBirth ?? ""} onChange={v => updateForm("dateOfBirth", v)}/>
               {showForm("maritalStatus", "Marital Status", false, ["Single", "Married", "Divorced", "Widowed"])}
-              {showForm("nationality", "Nationality", true, ["Qatar", "India", "United Arab Emirates", "Other"])}
+              {showForm("nationality", "Nationality", true)}
               {showForm("contactNo", "Contact No")}
-              {showForm("contactEmail", "Contact Email", true)}
+              <Field label="Contact Email" type="email" value={form.contactEmail ?? ""} onChange={v => updateForm("contactEmail", v)} required/>
               {showForm("natureOfWork", "Nature of Work", true, ["Employed", "Self Employed", "Business", "Other"])}
               {showForm("company", "Company")}
               {showForm("companyContact", "Company Contact")}
+              {showForm("passportNo", "Passport Number")}
+              <Field label="Passport Expiry" type="date" value={form.passportExpiry ?? ""} onChange={v => updateForm("passportExpiry", v)}/>
+              {showForm("visaNo", "Visa Number")}
+              <Field label="Visa Expiry" type="date" value={form.visaExpiry ?? ""} onChange={v => updateForm("visaExpiry", v)}/>
               {showForm("rent", "Tenant Type — Rent", false, ["Yes", "No"])}
               {showForm("utilities", "E & W", false, ["Personal", "Company", "Included"])}
               {showForm("maintenance", "Maintenance", false, ["Active", "InActive"])}
@@ -606,7 +651,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("referenceName", "Name")}{showForm("referenceAddress", "Address")}{showForm("referenceId", "ID")}{showForm("referencePhone", "Phone")}{showForm("referenceCompany", "Company")}{showForm("referenceEmail", "Email")}<div className="md:col-span-2 xl:col-span-3">{showForm("referenceComments", "Comments")}</div></div>
           </Section>
           <Section title="Previous Tenancy Detail">
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("previousBuilding", "Building")}{showForm("previousAddress", "Address")}{showForm("previousStart", "Start Date")}{showForm("previousEnd", "End Date")}{showForm("previousComments", "Comments")}</div>
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("previousBuilding", "Building")}{showForm("previousAddress", "Address")}<Field label="Start Date" type="date" value={form.previousStart ?? ""} onChange={v => updateForm("previousStart", v)}/><Field label="End Date" type="date" value={form.previousEnd ?? ""} onChange={v => updateForm("previousEnd", v)}/>{showForm("previousComments", "Comments")}</div>
           </Section>
           <Section title="Broker Details">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("brokerName", "Name")}{showForm("brokerPaymentMethod", "Payment Method", false, ["Cheque", "Cash", "Bank Transfer"])}{showForm("brokerId", "ID")}{showForm("brokerPayDate", "Pay Date")}{showForm("brokerCost", "Cost")}{showForm("brokerReference", "Reference")}</div>
@@ -616,7 +661,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
 
         {tab === "Other Details" && <div className="space-y-5">
           <Section title="Reference"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("referenceName", "Name")}{showForm("referenceAddress", "Address")}{showForm("referenceId", "ID")}{showForm("referencePhone", "Phone")}{showForm("referenceCompany", "Company")}{showForm("referenceEmail", "Email")}<div className="md:col-span-2 xl:col-span-3">{showForm("referenceComments", "Comments")}</div></div></Section>
-          <Section title="Previous Tenancy Detail"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("previousBuilding", "Building")}{showForm("previousAddress", "Address")}{showForm("previousStart", "Start Date")}{showForm("previousEnd", "End Date")}<div className="md:col-span-2 xl:col-span-3">{showForm("previousComments", "Comments")}</div></div></Section>
+          <Section title="Previous Tenancy Detail"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("previousBuilding", "Building")}{showForm("previousAddress", "Address")}<Field label="Start Date" type="date" value={form.previousStart ?? ""} onChange={v => updateForm("previousStart", v)}/><Field label="End Date" type="date" value={form.previousEnd ?? ""} onChange={v => updateForm("previousEnd", v)}/><div className="md:col-span-2 xl:col-span-3">{showForm("previousComments", "Comments")}</div></div></Section>
           <Section title="Broker Details"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("brokerName", "Name")}{showForm("brokerPaymentMethod", "Payment Method", false, ["Cheque", "Cash", "Bank Transfer"])}{showForm("brokerId", "ID")}{showForm("brokerPayDate", "Pay Date")}{showForm("brokerCost", "Cost")}{showForm("brokerReference", "Reference")}</div></Section>
           <Section title="Attachment Files">
             <div className="grid gap-4 lg:grid-cols-[1fr_1.3fr]">
@@ -646,6 +691,14 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
             </SimpleTable>
           </div>
         </div>}
+        {tab === "History" && <Section title="Activity and history">
+          <div className="mb-4 flex justify-end"><Button tone="light" onClick={() => void loadTenantHistory(selectedTenant.id).catch(e => notify(`Could not load tenant history: ${e instanceof Error ? e.message : "request failed"}`))}>Refresh history</Button></div>
+          {activityRows.length ? <ol className="space-y-3">{activityRows.map(row => <li key={row.ActivityID} className="rounded-lg border border-slate-200 p-4">
+            <div className="flex flex-wrap justify-between gap-2"><strong className="text-sm text-slate-800">{row.Action.replaceAll("_", " ")}</strong><time className="text-xs text-slate-500">{String(row.CreatedAt).replace("T", " ").slice(0, 19)}</time></div>
+            <div className="mt-1 text-xs text-slate-500">{row.EntityType} #{row.EntityID} · {row.ActorEmail}</div>
+            {row.Changes != null && <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-words rounded bg-slate-50 p-3 text-xs text-slate-600">{typeof row.Changes === "string" ? row.Changes : JSON.stringify(row.Changes, null, 2)}</pre>}
+          </li>)}</ol> : <p className="text-sm text-slate-500">No recorded activity for this tenant.</p>}
+        </Section>}
       </>}
     </div>
 
