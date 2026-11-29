@@ -1,21 +1,3 @@
--- Persist tenant identity, contact, responsibility, and prior-tenancy details.
-ALTER TABLE `Tenant`
-  ADD COLUMN `Nationality` VARCHAR(100) NULL,
-  ADD COLUMN `AddressLine1` VARCHAR(255) NULL,
-  ADD COLUMN `AddressLine2` VARCHAR(255) NULL,
-  ADD COLUMN `City` VARCHAR(100) NULL,
-  ADD COLUMN `Gender` VARCHAR(20) NULL,
-  ADD COLUMN `DateOfBirth` DATE NULL,
-  ADD COLUMN `MaritalStatus` VARCHAR(30) NULL,
-  ADD COLUMN `CompanyContact` VARCHAR(150) NULL,
-  ADD COLUMN `UtilitiesResponsibility` VARCHAR(50) NULL,
-  ADD COLUMN `MaintenanceResponsibility` VARCHAR(50) NULL,
-  ADD COLUMN `PassportNo` VARCHAR(50) NULL,
-  ADD COLUMN `PassportExpiry` DATE NULL,
-  ADD COLUMN `VisaNo` VARCHAR(50) NULL,
-  ADD COLUMN `VisaExpiry` DATE NULL,
-  ADD COLUMN `PreviousBuilding` VARCHAR(150) NULL,
-  ADD COLUMN `PreviousAddress` VARCHAR(500) NULL,
-  ADD COLUMN `PreviousStartDate` DATE NULL,
-  ADD COLUMN `PreviousEndDate` DATE NULL,
-  ADD COLUMN `PreviousComments` VARCHAR(500) NULL;
+-- Not applied: the legacy Tenant table is already wider than MySQL's 8126-byte row limit.
+-- Tenant identity and prior-tenancy fields already available in the legacy Tenant columns
+-- remain the source of truth; this file is retained for migration review only.

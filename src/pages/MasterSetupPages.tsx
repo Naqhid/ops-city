@@ -52,7 +52,7 @@ async function confirmDelete(resource: string, id: number, what: string, setErro
 }
 
 /* ---------------- Organizations ---------------- */
-export function OrganizationsPage({ currentUser }: { currentUser: AuthUser | null }) {
+export function OrganizationsPage({ currentUser, onViewProfile }: { currentUser: AuthUser | null; onViewProfile?: (id: number) => void }) {
   const isAdmin = currentUser?.role === 'admin' || currentUser?.roles?.includes('admin') === true
   const { rows, error, setError, loading, reload } = useList<Org>('organizations')
   const [edit, setEdit] = useState<Partial<Org> | null>(null)
@@ -75,10 +75,13 @@ export function OrganizationsPage({ currentUser }: { currentUser: AuthUser | nul
     <Head title="Manage Organizations" addLabel="New Organization" onAdd={isAdmin ? () => setEdit({ Status: 1 }) : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
     <div className="toolbar"><label className="search"><input aria-label="Search organizations" placeholder="Search code, name, address, city, country, phone, or email" value={search} onChange={e => setSearch(e.target.value)} /></label><Select label="Status" value={statusFilter} onChange={setStatusFilter} options={[['', 'All statuses'], ['1', 'Active'], ['0', 'Inactive'], ['2', 'Archived']]} /><button className="secondary-btn" onClick={reload}>Refresh</button></div>
-    <TableWrap><TableHead><Th>Code</Th><Th>Name</Th><Th>Address</Th><Th>City / Country</Th><Th>Phone / Email</Th><Th>Currency</Th><Th>Subscription end</Th><Th>Status</Th>{isAdmin && <Th>Action</Th>}</TableHead>
+    <TableWrap><TableHead><Th>Code</Th><Th>Name</Th><Th>Address</Th><Th>City / Country</Th><Th>Phone / Email</Th><Th>Currency</Th><Th>Subscription end</Th><Th>Status</Th><Th>Action</Th></TableHead>
       <tbody>{filtered.map(o => <tr key={o.OrganizationID}><td>{o.OrgCode}</td><td>{o.Name}</td><td>{o.AddLine1}</td><td>{[o.City, o.Country].filter(Boolean).join(' / ')}</td><td>{[o.Phone, o.Email].filter(Boolean).join(' / ')}</td><td>{o.Currency}</td><td>{o.EndDateSubsc?.slice(0, 10) ?? '—'}</td><td>{o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active'}</td>
-        {isAdmin && <td style={{ whiteSpace: 'nowrap' }}><button className="edit-btn" onClick={() => setEdit(o)}><Pencil size={14} /> Edit</button> <button className="edit-btn" onClick={() => void archive(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button> <button className="edit-btn" onClick={() => confirmDelete('organizations', o.OrganizationID, o.Name, setError, reload)}><Trash2 size={14} /> Delete permanently</button></td>}</tr>)}
-        {!filtered.length && <tr><td colSpan={isAdmin ? 9 : 8}>{loading ? 'Loadingâ€¦' : 'No organizations found.'}</td></tr>}</tbody></TableWrap>
+        <td style={{ whiteSpace: 'nowrap' }}>
+          {onViewProfile && <button className="edit-btn" onClick={() => onViewProfile(o.OrganizationID)}>View</button>}
+          {isAdmin && <><button className="edit-btn" onClick={() => setEdit(o)}><Pencil size={14} /> Edit</button> <button className="edit-btn" onClick={() => void archive(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button> <button className="edit-btn" onClick={() => confirmDelete('organizations', o.OrganizationID, o.Name, setError, reload)}><Trash2 size={14} /> Delete permanently</button></>}
+        </td></tr>)}
+        {!filtered.length && <tr><td colSpan={9}>{loading ? 'Loading…' : 'No organizations found.'}</td></tr>}</tbody></TableWrap>
   </section>
     {edit && <Modal title={edit.OrganizationID ? 'Edit Organization' : 'New Organization'} onClose={() => setEdit(null)} saving={save.saving} error={save.error} onSave={() => save.run(edit.OrganizationID ?? null, edit)}>
       <Input label="Name" required value={edit.Name} onChange={set('Name')} /><Input label="Organization code" value={edit.OrgCode} onChange={set('OrgCode')} />
@@ -110,6 +113,7 @@ const permissionGroups: [string, string[]][] = [
   ['Tenant leases and rents', ['tenant_leases.view', 'tenant_leases.create', 'tenant_leases.edit', 'tenant_leases.payment', 'tenant_leases.invoice', 'tenant_leases.renew', 'tenant_leases.close_out']],
   ['Agreements', ['agreements.view', 'agreements.edit_templates', 'agreements.generate', 'agreements.download', 'agreements.email']],
   ['Reports', ['reports.view', 'reports.export']],
+  ['Notifications', ['notifications.view', 'notifications.manage']],
   ['Finance', ['finance.view', 'finance.post']],
 ]
 

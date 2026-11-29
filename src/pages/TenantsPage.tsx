@@ -472,6 +472,24 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
       notify("Close-out started. Outstanding items must be settled before completion.");
     } catch (e) { notify(`Could not start close-out: ${e instanceof Error ? e.message : "request failed"}`); }
   };
+  const generateTenantDocument = async (documentType: "Invoice" | "Receipt") => {
+    if (!tenantLease || !rentRows.length) { notify("Save a lease and add schedule rows before generating a document."); return; }
+    try {
+      const result = await apiRequest<{data: Record<string, any>}>("/workflows/invoices", {
+        method: "POST",
+        body: JSON.stringify({
+          EntityType: "tenant",
+          EntityID: selectedTenant?.id,
+          OrganizationID: tenantLease.OrganizationID,
+          DocumentType: documentType,
+          ScheduleIDs: rentRows.map(row => row.id),
+          RecipientName: form.tenantName,
+          RecipientEmail: form.contactEmail,
+        }),
+      });
+      notify(`${documentType} ${String(result.data.DocumentNumber)} generated and saved.`);
+    } catch (e) { notify(`Could not generate ${documentType.toLowerCase()}: ${e instanceof Error ? e.message : "request failed"}`); }
+  };
   const completeCloseOut = async () => {
     if (!tenantLease) return;
     try {
@@ -684,7 +702,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
 
         {tab === "Transactions" && <div className={cardClass}>
           <div className="border-b border-slate-100 p-5"><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">{[["Organization ID", selectedBuilding.organizationId || "—"], ["Building", selectedBuilding.name], ["Floor", selectedTenant.floor || selectedTenant.floorCode], ["Unit", selectedTenant.unit], ["Tenant", selectedTenant.name]].map(([k, v]) => <div key={k}><div className="text-xs font-semibold uppercase tracking-wide text-slate-400">{k}</div><div className="mt-1 font-semibold text-slate-800">{v}</div></div>)}</div></div>
-          <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div className="flex flex-wrap items-center gap-2"><Button tone="light" onClick={() => notify("Transaction date filtering is not available yet.")}>Filter</Button></div><div className="flex flex-wrap gap-2"><Button tone="success" onClick={() => { setActiveRentId(null); setRentForm({year:String(new Date().getUTCFullYear()),month:months[new Date().getUTCMonth()],date:new Date().toISOString().slice(0,10),paymentFor:"Monthly Rent",currency:schedule.currency,amount:"",payingAmount:"0"}); setShowRentModal(true); }}>＋ Add Rental</Button><Button tone="light" onClick={() => notify("Receipt generation is not connected; no receipt was created.")}>Receipt</Button><Button tone="dark" onClick={() => notify("Email delivery is not connected; no email was sent.")}>Email</Button></div></div>
+          <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div className="flex flex-wrap items-center gap-2"><Button tone="light" onClick={() => notify("Transaction date filtering is not available yet.")}>Filter</Button></div><div className="flex flex-wrap gap-2"><Button tone="success" onClick={() => { setActiveRentId(null); setRentForm({year:String(new Date().getUTCFullYear()),month:months[new Date().getUTCMonth()],date:new Date().toISOString().slice(0,10),paymentFor:"Monthly Rent",currency:schedule.currency,amount:"",payingAmount:"0"}); setShowRentModal(true); }}>＋ Add Rental</Button><Button tone="light" onClick={() => void generateTenantDocument("Receipt")}>Receipt</Button><Button tone="dark" onClick={() => void generateTenantDocument("Invoice")}>Invoice</Button></div></div>
           <div className="px-5 pb-5"><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div className="text-sm text-slate-500">{rentRows.length} rent entries</div><input className={`${inputClass} sm:max-w-xs`} placeholder="Search transactions..." onChange={e => { const value = e.target.value.toLowerCase(); const rows = document.querySelectorAll("[data-rent-row]"); rows.forEach(row => { (row as HTMLElement).style.display = row.textContent?.toLowerCase().includes(value) ? "" : "none"; }); }} /></div>
             <SimpleTable headers={["", "Year", "Month", "Date", "Rent Type", "Payment Method", "Description", "Currency", "Total Amount", "Paying Amount", "Balance", "Actions"]}>
               {rentRows.map(r => <tr key={r.id} data-rent-row><td className="px-4 py-3"><input type="checkbox" /></td><td className="px-4 py-3">{r.year}</td><td className="px-4 py-3">{r.month}</td><td className="whitespace-nowrap px-4 py-3">{r.date}</td><td className="px-4 py-3">{r.type}</td><td className="px-4 py-3">{r.method}</td><td className="px-4 py-3">{r.description}</td><td className="px-4 py-3">{r.currency}</td><td className="px-4 py-3 font-semibold">{r.total.toLocaleString()}</td><td className="px-4 py-3">{r.paid.toLocaleString()}</td><td className="px-4 py-3">{r.balance.toLocaleString()}</td><td className="whitespace-nowrap px-4 py-3"><div className="flex items-center gap-1.5">{r.posted ? <IconButton tone="success" title="Receipt generation is unavailable" onClick={() => notify("Receipt generation is not connected.")}><Eye size={16} /></IconButton> : <><button type="button" onClick={() => { setActiveRentId(r.id); setPaymentForm({amount:String(r.balance),method:"Cheque",itemType:"",bank:"",debitCredit:r.type,reference:"",date:new Date().toISOString().slice(0,10)}); setShowPaymentModal(true); }} style={{ backgroundColor: "#0284c7", color: "#ffffff" }} className="inline-flex items-center whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition hover:brightness-110">Pay/Post</button>{r.paid === 0 && <><IconButton tone="success" title="Edit unpaid schedule line" onClick={() => { setActiveRentId(r.id); setRentForm({ year: String(r.year), month: r.month, date: r.date, paymentFor: r.type, currency: r.currency, amount: String(r.total), payingAmount: "0" }); setShowRentModal(true); }}><Pencil size={16} /></IconButton><IconButton tone="danger" title="Delete unpaid schedule line" onClick={() => void deleteRental(r.id)}><Trash2 size={16} /></IconButton></>}</>}</div></td></tr>)}

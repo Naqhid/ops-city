@@ -2,6 +2,9 @@ import {Router} from 'express';
 import {pool} from '../db.js';
 import {isPlatformAdmin, requireOrganization, requireWriteAccess} from '../middleware/auth.js';
 import {appendActivity, hasPermission, permissionsForUser} from '../permissions.js';
+import {invoicePdf, agreementPdf} from '../documents/pdf.js';
+import {createMailer} from '../documents/mailer.js';
+import {randomUUID} from 'node:crypto';
 
 const router = Router();
 router.use(requireOrganization);
@@ -499,11 +502,433 @@ router.post('/leases/:leaseId/complete-close-out', requireWriteAccess, async (re
   await conn.query('UPDATE PropertyLease SET Status = ?, UpdatedBy = ? WHERE LeaseID = ?', ['Closed', req.user.email, lease.LeaseID]);
   if (lease.EntityType === 'tenant' && lease.TenantID) {
     await conn.query('UPDATE Tenant SET Status = ? WHERE TenantID = ? AND OrganizationID = ?', ['Inactive', lease.TenantID, lease.OrganizationID]);
+    if (lease.UnitID) await conn.query(
+      `UPDATE Unit SET Status = 'Available' WHERE UnitID = ?`,
+      [lease.UnitID]
+    );
+  }
+  if (lease.EntityType === 'building' && lease.BuildingID) {
+    await conn.query(
+      `UPDATE Building SET Status = 'Returned to Owner' WHERE BuildingID = ? AND Organization_OrganizationID = ?`,
+      [lease.BuildingID, lease.OrganizationID]
+    );
   }
   await appendActivity(conn, {organizationId: lease.OrganizationID, entityType: `${lease.EntityType}-leases`, entityId: lease.LeaseID, action: 'close_out_completed', changes: {status: 'Closed'}, user: req.user});
   await conn.commit();
   res.json({data: {LeaseID: lease.LeaseID, Status: 'Closed'}});
 } catch (e) { await conn.rollback().catch(() => {}); next(e); } finally { conn.release(); } });
+
+router.post('/invoices', requireWriteAccess, async (req, res, next) => { const conn = await pool.getConnection(); try {
+  await conn.beginTransaction();
+  let entityType = String(req.body?.EntityType ?? '').trim();
+  if (!['tenant','building','expense'].includes(entityType)) throw bad('Invoice entity type is invalid');
+  const permissions = await permissionsForUser(req.user);
+  const invoiceArea = entityType === 'tenant' ? 'tenant_leases' : entityType === 'building' ? 'building_leases' : 'expenses';
+  if (!hasPermission(permissions, `${invoiceArea}.invoice`) && !hasPermission(permissions, 'finance.post')) {
+    throw bad('You do not have permission to issue this invoice or receipt', 403);
+  }
+  const scheduleIds = Array.isArray(req.body?.ScheduleIDs) ? [...new Set(req.body.ScheduleIDs.map(Number).filter(Number.isInteger))] : [];
+  const expenseIds = Array.isArray(req.body?.ExpenseIDs) ? [...new Set(req.body.ExpenseIDs.map(Number).filter(Number.isInteger))] : [];
+  let invoiceOrganizationId = isPlatformAdmin(req.user) ? Number(req.body?.OrganizationID || 0) : req.user.organizationId;
+  if (!scheduleIds.length && !expenseIds.length) throw bad('Select at least one schedule or expense line');
+  const documentType = String(req.body?.DocumentType ?? 'Invoice');
+  if (!['Invoice','Receipt'].includes(documentType)) throw bad('Document type must be Invoice or Receipt');
+  const ownScope = scope(req);
+  const lines = [];
+  if (scheduleIds.length) {
+    const placeholders = scheduleIds.map(() => '?').join(',');
+    const [rows] = await conn.query(
+      `SELECT s.*,l.EntityType LeaseEntityType,l.TenantID LeaseTenantID,l.BuildingID LeaseBuildingID
+       FROM LeaseSchedule s JOIN PropertyLease l ON l.LeaseID=s.LeaseID
+       WHERE s.ScheduleID IN (${placeholders})${ownScope.sql ? ' AND s.OrganizationID = ?' : ''} FOR UPDATE`,
+      [...scheduleIds, ...ownScope.params]
+    );
+    if (rows.length !== scheduleIds.length) throw bad('One or more schedule lines are outside your organization', 404);
+    for (const row of rows) {
+      if (row.LeaseEntityType !== entityType) throw bad('Selected lease rows do not match the invoice entity type');
+      if (req.body?.EntityID && Number(req.body.EntityID) !== Number(entityType === 'tenant' ? row.LeaseTenantID : row.LeaseBuildingID)) {
+        throw bad('Selected lease rows do not match the requested tenant or building');
+      }
+      if (invoiceOrganizationId && Number(row.OrganizationID) !== Number(invoiceOrganizationId)) throw bad('Invoice lines must belong to one organization');
+      invoiceOrganizationId = Number(row.OrganizationID);
+      const amount = Number(documentType === 'Receipt' ? row.PaidAmount : row.ExpectedAmount);
+      if (documentType === 'Receipt' && amount <= 0) throw bad('Receipts can only be issued for schedule lines with recorded payments');
+      lines.push({SourceType:'schedule',SourceID:Number(row.ScheduleID),Description:String(row.Description || row.ChargeType),Amount:amount,Currency:String(row.Currency)});
+    }
+  }
+  if (expenseIds.length) {
+    if (scheduleIds.length || entityType !== 'expense') throw bad('Building expense rows must be invoiced separately');
+    const placeholders = expenseIds.map(() => '?').join(',');
+    const [rows] = await conn.query(
+      `SELECT * FROM PropertyExpense WHERE ExpenseID IN (${placeholders})${ownScope.sql ? ' AND OrganizationID = ?' : ''} FOR UPDATE`,
+      [...expenseIds, ...ownScope.params]
+    );
+    if (rows.length !== expenseIds.length) throw bad('One or more expense lines are outside your organization', 404);
+    for (const row of rows) {
+      if (req.body?.EntityID && Number(req.body.EntityID) !== Number(row.BuildingID)) throw bad('Selected expense rows do not match the requested building');
+      if (invoiceOrganizationId && Number(row.OrganizationID) !== Number(invoiceOrganizationId)) throw bad('Invoice lines must belong to one organization');
+      invoiceOrganizationId = Number(row.OrganizationID);
+      const amount = Number(documentType === 'Receipt' ? row.PaidAmount : row.Amount);
+      if (documentType === 'Receipt' && amount <= 0) throw bad('Receipts can only be issued for expense rows with recorded payments');
+      lines.push({SourceType:'expense',SourceID:Number(row.ExpenseID),Description:String(row.Description || row.ExpenseType),Amount:amount,Currency:String(row.Currency)});
+    }
+  }
+  if ((entityType === 'expense' && !expenseIds.length) || (entityType !== 'expense' && !scheduleIds.length)) throw bad('Selected lines do not match the invoice entity type');
+  const currencies = [...new Set(lines.map(line => line.Currency))];
+  if (currencies.length !== 1) throw bad('Invoice lines must use one currency');
+  const subtotal = Number(lines.reduce((sum, line) => sum + line.Amount, 0).toFixed(2));
+  const organizationId = invoiceOrganizationId;
+  const [orgRows] = await conn.query('SELECT Name,AddLine1,AddLine2,City,Country,Phone,Email FROM Organization WHERE OrganizationID = ? LIMIT 1', [organizationId]);
+  const org = orgRows[0];
+  if (!org) throw bad('Organization is required');
+  const recipientName = String(req.body?.RecipientName ?? '').trim().slice(0,254) || null;
+  const recipientEmail = String(req.body?.RecipientEmail ?? '').trim().slice(0,254) || null;
+  if (recipientEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipientEmail)) throw bad('Recipient email is invalid');
+  const documentNumber = `${documentType === 'Receipt' ? 'RCT' : 'INV'}-${randomUUID().replace(/-/g,'').slice(0,12).toUpperCase()}`;
+  const [result] = await conn.query(
+    `INSERT INTO InvoiceDocument
+     (OrganizationID,DocumentNumber,DocumentType,EntityType,EntityID,RecipientName,RecipientEmail,Currency,Subtotal,Status,CreatedBy)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    [organizationId, documentNumber, documentType, entityType, String(req.body?.EntityID ?? '').slice(0,100) || null, recipientName, recipientEmail, currencies[0], subtotal, 'Issued', req.user.email]
+  );
+  for (const line of lines) {
+    await conn.query(
+      'INSERT INTO InvoiceLine (InvoiceID,SourceType,SourceID,Description,Amount,Currency) VALUES (?,?,?,?,?,?)',
+      [result.insertId,line.SourceType,line.SourceID,line.Description.slice(0,500),line.Amount,line.Currency]
+    );
+  }
+  if (scheduleIds.length) {
+    await conn.query(`UPDATE LeaseSchedule SET InvoiceStatus = ? WHERE ScheduleID IN (${scheduleIds.map(()=>'?').join(',')})`, [documentType, ...scheduleIds]);
+  }
+  const [invoiceRows] = await conn.query('SELECT * FROM InvoiceDocument WHERE InvoiceID = ?', [result.insertId]);
+  const pdfData = await invoicePdf(invoiceRows[0], lines, org);
+  await conn.query('UPDATE InvoiceDocument SET PdfData = ? WHERE InvoiceID = ?', [pdfData, result.insertId]);
+  await appendActivity(conn,{organizationId,entityType:'invoices',entityId:result.insertId,action:'issued',changes:{documentNumber,documentType,subtotal,currency:currencies[0],lines},user:req.user});
+  await conn.commit();
+  const [invoice] = await conn.query('SELECT InvoiceID,OrganizationID,DocumentNumber,DocumentType,EntityType,EntityID,RecipientName,RecipientEmail,Currency,Subtotal,Status,CreatedBy,CreatedAt FROM InvoiceDocument WHERE InvoiceID = ?', [result.insertId]);
+  const [invoiceLines] = await conn.query('SELECT * FROM InvoiceLine WHERE InvoiceID = ?', [result.insertId]);
+  res.status(201).json({data:{...invoice[0],Lines:invoiceLines}});
+} catch (e) { await conn.rollback().catch(() => {}); next(e); } finally { conn.release(); } });
+
+router.post('/agreements/generate', requireWriteAccess, async (req, res, next) => { const conn = await pool.getConnection(); try {
+  const permissions = await permissionsForUser(req.user);
+  if (!hasPermission(permissions,'agreements.generate')) throw bad('You do not have permission to generate agreements',403);
+  const entityType = String(req.body?.EntityType ?? '');
+  if (!['tenant','building'].includes(entityType)) throw bad('Agreement entity type must be tenant or building');
+  const entityId = Number(req.body?.EntityID);
+  const templateId = Number(req.body?.TemplateID);
+  if (!Number.isInteger(entityId) || entityId <= 0 || !Number.isInteger(templateId) || templateId <= 0) throw bad('A valid entity and agreement template are required');
+  await conn.beginTransaction();
+  let entity, organizationId;
+  if (entityType === 'tenant') {
+    entity = await loadTenant(req,entityId,conn);
+    organizationId = Number(entity.OrganizationID);
+  } else {
+    entity = await loadBuilding(req,entityId,conn);
+    organizationId = Number(entity.OrganizationID);
+  }
+  const [templateRows] = await conn.query(
+    `SELECT AgreementID,OrganizationID,TemplateName,TemplateContent FROM AgreementTemplate
+     WHERE AgreementID=? AND (OrganizationID=? OR OrganizationID IS NULL) LIMIT 1 FOR UPDATE`,
+    [templateId,organizationId]
+  );
+  if (!templateRows.length) throw bad('Agreement template not found for this organization',404);
+  const [orgRows] = await conn.query('SELECT Name FROM Organization WHERE OrganizationID=?',[organizationId]);
+  if (!orgRows.length) throw bad('Organization not found',404);
+  let personName = '', ownerName = '', lease = null, scheduleRows = [];
+  if (entityType === 'tenant') {
+    const [tenantRows] = await conn.query(
+      'SELECT TenantID,Name,BuildingID,LDStartDate,LDEndDate,ContractTermYears,ContractTermMonths,ContractTermDays,LDLeaseAmount,RDRentAmont,RDSecurityAmount,RDSecurityDeposit FROM Tenant WHERE TenantID=? AND OrganizationID=?',
+      [entityId,organizationId]
+    );
+    if (!tenantRows.length) throw bad('Tenant not found',404);
+    personName = String(tenantRows[0].Name);
+    const leaseId = req.body?.LeaseID ? Number(req.body.LeaseID) : null;
+    if (leaseId) {
+      lease = await loadLease(req,leaseId,conn);
+      if (lease.EntityType !== 'tenant' || Number(lease.TenantID) !== entityId) throw bad('Lease does not belong to this tenant');
+    } else {
+      const [leases] = await conn.query(
+        `SELECT * FROM PropertyLease WHERE EntityType='tenant' AND TenantID=? AND OrganizationID=?
+         ORDER BY (Status='Active') DESC,Version DESC LIMIT 1`,
+        [entityId,organizationId]
+      );
+      lease = leases[0] || null;
+    }
+    if (lease) {
+      const [rows] = await conn.query('SELECT DueDate,ChargeType,ExpectedAmount,Currency FROM LeaseSchedule WHERE LeaseID=? ORDER BY DueDate',[lease.LeaseID]);
+      scheduleRows = rows;
+    }
+  } else {
+    const [buildingRows] = await conn.query(
+      'SELECT BuildingID,OwnerName,Name,StartDate,EndDate,LeaseYears,Rent,Advance FROM Building WHERE BuildingID=? AND Organization_OrganizationID=?',
+      [entityId,organizationId]
+    );
+    if (!buildingRows.length) throw bad('Building not found',404);
+    ownerName = String(buildingRows[0].OwnerName || '');
+    personName = String(buildingRows[0].Name || '');
+    const leaseId = req.body?.LeaseID ? Number(req.body.LeaseID) : null;
+    if (leaseId) {
+      lease = await loadLease(req,leaseId,conn);
+      if (lease.EntityType !== 'building' || Number(lease.BuildingID) !== entityId) throw bad('Lease does not belong to this building');
+    } else {
+      const [leases] = await conn.query(
+        `SELECT * FROM PropertyLease WHERE EntityType='building' AND BuildingID=? AND OrganizationID=?
+         ORDER BY (Status='Active') DESC,Version DESC LIMIT 1`,
+        [entityId,organizationId]
+      );
+      lease = leases[0] || null;
+    }
+    if (lease) {
+      const [rows] = await conn.query('SELECT DueDate,ChargeType,ExpectedAmount,Currency FROM LeaseSchedule WHERE LeaseID=? ORDER BY DueDate',[lease.LeaseID]);
+      scheduleRows = rows;
+    }
+  }
+  if (!lease) throw bad('Save a lease before generating an agreement');
+  const starts = String(lease.StartDate).slice(0,10), ends = String(lease.EndDate).slice(0,10);
+  const values = {
+    OrganizationName:orgRows[0].Name,
+    TenantName:entityType==='tenant' ? personName : '',
+    OwnerName:entityType==='building' ? ownerName : personName,
+    ContractStartDate:starts,
+    ContractEndDate:ends,
+    ContractYear:lease.NoticePeriodType==='Years' ? lease.NoticePeriod : '',
+    ContractMonth:lease.NoticePeriodType==='Months' ? lease.NoticePeriod : '',
+    ContractDays:lease.NoticePeriodType==='Days' ? lease.NoticePeriod : '',
+    MonthlyRent:Number(lease.MonthlyRent).toFixed(2),
+    SecurityDeposit:Number(lease.SecurityDeposit).toFixed(2),
+    'W&E_Deposit':scheduleRows.filter(row=>String(row.ChargeType).toLowerCase().includes('electric')).map(row=>`${row.DueDate}: ${row.Currency} ${Number(row.ExpectedAmount).toFixed(2)}`).join('; '),
+    MaintenanceDeposit:scheduleRows.filter(row=>String(row.ChargeType).toLowerCase().includes('maintenance')).map(row=>`${row.DueDate}: ${row.Currency} ${Number(row.ExpectedAmount).toFixed(2)}`).join('; '),
+    Miscellaneous:scheduleRows.filter(row=>String(row.ChargeType).toLowerCase()==='miscellaneous').map(row=>`${row.DueDate}: ${row.Currency} ${Number(row.ExpectedAmount).toFixed(2)}`).join('; '),
+    Others:scheduleRows.filter(row=>!['monthly rent','security deposit'].includes(String(row.ChargeType).toLowerCase())).map(row=>`${row.DueDate}: ${row.Currency} ${Number(row.ExpectedAmount).toFixed(2)}`).join('; '),
+    PaymentSchedule:scheduleRows.map(row=>`${String(row.DueDate).slice(0,10)} ${row.ChargeType} ${row.Currency} ${Number(row.ExpectedAmount).toFixed(2)}`).join('\n'),
+    CurrentDate:new Date().toISOString().slice(0,10),
+  };
+  const documentNumber=`AGR-${randomUUID().replace(/-/g,'').slice(0,12).toUpperCase()}`;
+  const pdfData=await agreementPdf({name:templateRows[0].TemplateName,documentNumber,content:templateRows[0].TemplateContent,values});
+  const [result]=await conn.query(
+    `INSERT INTO AgreementDocument
+     (OrganizationID,AgreementID,LeaseID,EntityType,EntityID,TemplateName,TemplateContent,DocumentNumber,PdfData,CreatedBy)
+     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    [organizationId,templateRows[0].AgreementID,lease.LeaseID,entityType,String(entityId),templateRows[0].TemplateName,templateRows[0].TemplateContent,documentNumber,pdfData,req.user.email]
+  );
+  await appendActivity(conn,{organizationId,entityType:entityType==='tenant'?'tenants':'buildings',entityId,action:'agreement_generated',changes:{documentId:result.insertId,documentNumber,templateId:templateRows[0].AgreementID,leaseId:lease.LeaseID},user:req.user});
+  await conn.commit();
+  res.status(201).json({data:{DocumentID:result.insertId,DocumentNumber:documentNumber,TemplateName:templateRows[0].TemplateName,LeaseID:lease.LeaseID}});
+} catch (e) { await conn.rollback().catch(()=>{}); next(e); } finally { conn.release(); } });
+
+router.get('/agreement-documents/:entityType/:entityId', async (req,res,next)=>{try{
+  const {entityType}=req.params;
+  if(!['tenant','building'].includes(entityType)) throw bad('Entity type must be tenant or building');
+  if(entityType==='tenant') await loadTenant(req,req.params.entityId);
+  else await loadBuilding(req,req.params.entityId);
+  const ownScope=scope(req);
+  const [rows]=await pool.query(
+    `SELECT DocumentID,OrganizationID,AgreementID,LeaseID,EntityType,EntityID,TemplateName,DocumentNumber,CreatedBy,CreatedAt
+     FROM AgreementDocument WHERE EntityType=? AND EntityID=?${ownScope.sql} ORDER BY DocumentID DESC`,
+    [entityType,String(req.params.entityId),...ownScope.params]
+  );
+  const permissions=await permissionsForUser(req.user);
+  if(!hasPermission(permissions,'agreements.view')) throw bad('You do not have permission to view agreements',403);
+  res.json({data:rows});
+}catch(e){next(e)}});
+
+router.get('/agreement-documents/:documentId/pdf',async(req,res,next)=>{try{
+  const ownScope=scope(req);
+  const [rows]=await pool.query(
+    `SELECT DocumentNumber,EntityType,PdfData FROM AgreementDocument WHERE DocumentID=?${ownScope.sql} LIMIT 1`,
+    [req.params.documentId,...ownScope.params]
+  );
+  if(!rows.length) throw bad('Agreement document not found',404);
+  const permissions=await permissionsForUser(req.user);
+  if(!hasPermission(permissions,'agreements.download')) throw bad('You do not have permission to download agreements',403);
+  res.type('application/pdf').attachment(`${rows[0].DocumentNumber}.pdf`).send(rows[0].PdfData);
+}catch(e){next(e)}});
+
+router.get('/invoices', async (req, res, next) => { try {
+  const permissions = await permissionsForUser(req.user);
+  if (!isPlatformAdmin(req.user) && !hasPermission(permissions,'finance.view') && !hasPermission(permissions,'building_leases.invoice') && !hasPermission(permissions,'tenant_leases.invoice')) {
+    return res.status(403).json({error:'You do not have permission to view invoices'});
+  }
+  const ownScope = scope(req);
+  const filters = [], params = [];
+  if (ownScope.sql) { filters.push('i.OrganizationID = ?'); params.push(...ownScope.params); }
+  if (req.query.entityType) { filters.push('i.EntityType = ?'); params.push(String(req.query.entityType)); }
+  if (req.query.entityId) { filters.push('i.EntityID = ?'); params.push(String(req.query.entityId)); }
+  const where = filters.length ? ` WHERE ${filters.join(' AND ')}` : '';
+  const [rows] = await pool.query(
+    `SELECT i.InvoiceID,i.OrganizationID,i.DocumentNumber,i.DocumentType,i.EntityType,i.EntityID,i.RecipientName,i.RecipientEmail,i.Currency,i.Subtotal,i.Status,i.VoidedReason,i.VoidedAt,i.VoidedBy,i.EmailStatus,i.EmailSentAt,i.EmailRecipient,i.CreatedBy,i.CreatedAt
+     FROM InvoiceDocument i${where} ORDER BY i.InvoiceID DESC`,
+    params
+  );
+  res.json({data:rows});
+} catch (e) { next(e); } });
+
+router.get('/invoices/:invoiceId', async (req, res, next) => { try {
+  const ownScope = scope(req);
+  const [rows] = await pool.query(`SELECT * FROM InvoiceDocument WHERE InvoiceID=?${ownScope.sql} LIMIT 1`,[req.params.invoiceId,...ownScope.params]);
+  if (!rows.length) throw bad('Invoice not found',404);
+  const permissions = await permissionsForUser(req.user);
+  const area = rows[0].EntityType === 'tenant' ? 'tenant_leases' : rows[0].EntityType === 'building' ? 'building_leases' : 'expenses';
+  if (!isPlatformAdmin(req.user) && !hasPermission(permissions,`${area}.invoice`) && !hasPermission(permissions,'finance.view')) throw bad('You do not have permission to view this invoice',403);
+  const [lines] = await pool.query('SELECT * FROM InvoiceLine WHERE InvoiceID=? ORDER BY InvoiceLineID',[rows[0].InvoiceID]);
+  const {PdfData,...invoice} = rows[0];
+  res.json({data:{...invoice,Lines:lines}});
+} catch (e) { next(e); } });
+
+router.get('/invoices/:invoiceId/pdf', async (req, res, next) => { try {
+  const ownScope = scope(req);
+  const [rows] = await pool.query(`SELECT DocumentNumber,DocumentType,EntityType,PdfData FROM InvoiceDocument WHERE InvoiceID=?${ownScope.sql} LIMIT 1`,[req.params.invoiceId,...ownScope.params]);
+  if (!rows.length) throw bad('Invoice not found',404);
+  const permissions = await permissionsForUser(req.user);
+  const area = rows[0].EntityType === 'tenant' ? 'tenant_leases' : rows[0].EntityType === 'building' ? 'building_leases' : 'expenses';
+  if (!isPlatformAdmin(req.user) && !hasPermission(permissions,`${area}.invoice`) && !hasPermission(permissions,'finance.view')) throw bad('You do not have permission to download this document',403);
+  if (!rows[0].PdfData) throw bad('PDF has not been generated for this document',404);
+  res.type('application/pdf').attachment(`${rows[0].DocumentNumber}.pdf`).send(rows[0].PdfData);
+} catch (e) { next(e); } });
+
+router.post('/invoices/:invoiceId/email', requireWriteAccess, async (req, res, next) => { try {
+  const ownScope = scope(req);
+  const [rows] = await pool.query(`SELECT * FROM InvoiceDocument WHERE InvoiceID=?${ownScope.sql} LIMIT 1`,[req.params.invoiceId,...ownScope.params]);
+  if (!rows.length) throw bad('Invoice not found',404);
+  const invoice = rows[0];
+  const area = invoice.EntityType === 'tenant' ? 'tenant_leases' : invoice.EntityType === 'building' ? 'building_leases' : 'expenses';
+  const permissions = await permissionsForUser(req.user);
+  if (!hasPermission(permissions,`${area}.invoice`) && !hasPermission(permissions,'finance.post')) throw bad('You do not have permission to email this document',403);
+  if (invoice.Status === 'Voided') throw bad('Voided documents cannot be emailed',409);
+  const to = String(req.body?.To ?? invoice.RecipientEmail ?? '').trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) throw bad('A valid recipient email is required');
+  const subject = String(req.body?.Subject ?? `${invoice.DocumentType} ${invoice.DocumentNumber}`).trim().slice(0,200);
+  const message = String(req.body?.Message ?? `Please find attached ${invoice.DocumentType.toLowerCase()} ${invoice.DocumentNumber}.`).trim().slice(0,5000);
+  if (!invoice.PdfData) throw bad('PDF has not been generated for this document',409);
+  try {
+    const {transport,from} = createMailer();
+    await transport.sendMail({from,to,subject,text:message,attachments:[{filename:`${invoice.DocumentNumber}.pdf`,content:invoice.PdfData,contentType:'application/pdf'}]});
+  } catch (error) {
+    await pool.query("UPDATE InvoiceDocument SET EmailStatus='Failed',EmailError=? WHERE InvoiceID=?",[String(error.message).slice(0,500),invoice.InvoiceID]);
+    throw error;
+  }
+  await pool.query("UPDATE InvoiceDocument SET EmailStatus='Sent',EmailError=NULL,EmailSentAt=CURRENT_TIMESTAMP,EmailRecipient=? WHERE InvoiceID=?",[to,invoice.InvoiceID]);
+  await appendActivity(pool,{organizationId:invoice.OrganizationID,entityType:'invoices',entityId:invoice.InvoiceID,action:'emailed',changes:{to,subject},user:req.user});
+  res.json({data:{InvoiceID:invoice.InvoiceID,EmailStatus:'Sent',EmailRecipient:to}});
+} catch (e) { next(e); } });
+
+router.post('/invoices/:invoiceId/void', requireWriteAccess, async (req, res, next) => { const conn = await pool.getConnection(); try {
+  await conn.beginTransaction();
+  const reason = String(req.body?.Reason ?? '').trim();
+  if (!reason) throw bad('A void reason is required');
+  const ownScope = scope(req);
+  const [rows] = await conn.query(`SELECT * FROM InvoiceDocument WHERE InvoiceID = ?${ownScope.sql} LIMIT 1 FOR UPDATE`, [req.params.invoiceId,...ownScope.params]);
+  if (!rows.length) throw bad('Invoice not found',404);
+  if (rows[0].Status === 'Voided') throw bad('Invoice is already voided',409);
+  const permissions = await permissionsForUser(req.user);
+  if (!hasPermission(permissions,'finance.post') && !isPlatformAdmin(req.user)) throw bad('You do not have permission to void invoices',403);
+  await conn.query(
+    `UPDATE InvoiceDocument SET Status='Voided',VoidedReason=?,VoidedAt=CURRENT_TIMESTAMP,VoidedBy=? WHERE InvoiceID=?`,
+    [reason.slice(0,500),req.user.email,rows[0].InvoiceID]
+  );
+  await appendActivity(conn,{organizationId:rows[0].OrganizationID,entityType:'invoices',entityId:rows[0].InvoiceID,action:'voided',changes:{before:rows[0],reason},user:req.user});
+  await conn.commit();
+  const [updated] = await conn.query('SELECT InvoiceID,DocumentNumber,Status,VoidedReason,VoidedAt,VoidedBy FROM InvoiceDocument WHERE InvoiceID=?',[rows[0].InvoiceID]);
+  res.json({data:updated[0]});
+} catch (e) { await conn.rollback().catch(()=>{}); next(e); } finally { conn.release(); } });
+
+router.get('/reminders', requireAccess('notifications', 'view'), async (req, res, next) => { try {
+  const ownScope = scope(req);
+  const [rows] = await pool.query(
+    `SELECT * FROM Reminder${ownScope.sql ? ' WHERE OrganizationID = ?' : ''} ORDER BY ReminderID DESC LIMIT 100`,
+    ownScope.params
+  );
+  res.json({data:rows});
+} catch (e) { next(e); } });
+
+router.post('/reminders/generate', requireWriteAccess, requireAccess('notifications', 'manage'), async (req, res, next) => { const conn = await pool.getConnection(); try {
+  const ownScope = scope(req);
+  const candidates = [];
+  const [tenantIds] = await conn.query(
+    `SELECT OrganizationID,'tenant_id_expiry' ReminderType,'tenant' EntityType,TenantID EntityID,Name Title,
+       CONCAT('Tenant ID expires on ',DATE_FORMAT(ExpiryDate,'%Y-%m-%d')) Message,ExpiryDate DueAt
+     FROM Tenant WHERE Status NOT IN ('Inactive','InActive','Vacated','Terminated','Closed')
+       AND DATE(ExpiryDate) <= DATE_ADD(CURDATE(),INTERVAL 30 DAY)${ownScope.sql ? ' AND OrganizationID = ?' : ''}`,
+    ownScope.params
+  );
+  candidates.push(...tenantIds.map(row=>({...row,Title:`Tenant ID expiry: ${row.Title}`})));
+  const [leases] = await conn.query(
+    `SELECT OrganizationID,
+       CASE WHEN EntityType='building' THEN 'owner_lease_renewal' ELSE 'lease_expiry' END ReminderType,
+       CONCAT(EntityType,'-lease') EntityType,LeaseID EntityID,
+       CASE WHEN EntityType='building' THEN 'Owner lease renewal' ELSE 'Tenant lease expiry' END Title,
+       CONCAT('Lease version ',Version,' ends on ',DATE_FORMAT(EndDate,'%Y-%m-%d')) Message,EndDate DueAt
+     FROM PropertyLease WHERE Status IN ('Active','Closing')
+       AND EndDate <= DATE_ADD(CURDATE(),INTERVAL 30 DAY)${ownScope.sql ? ' AND OrganizationID = ?' : ''}`,
+    ownScope.params
+  );
+  candidates.push(...leases);
+  const [noticeRows] = await conn.query(
+    `SELECT OrganizationID,EntityType,LeaseID,Version,NoticeDate FROM PropertyLease
+     WHERE Status='Active' AND NoticeDate IS NOT NULL AND NoticeDate <= DATE_ADD(CURDATE(),INTERVAL 30 DAY)
+       AND NoticeDate >= DATE_SUB(CURDATE(),INTERVAL 30 DAY)${ownScope.sql ? ' AND OrganizationID = ?' : ''}`,
+    ownScope.params
+  );
+  candidates.push(...noticeRows.map(row=>({OrganizationID:row.OrganizationID,ReminderType:'lease_notice',EntityType:`${row.EntityType}-lease`,EntityID:row.LeaseID,Title:'Lease notice date',Message:`Lease version ${row.Version} notice date is ${String(row.NoticeDate).slice(0,10)}`,DueAt:row.NoticeDate})));
+  const [renewals] = await conn.query(
+    `SELECT OrganizationID,EntityType,LeaseID,Version,RenewalDate FROM PropertyLease
+     WHERE Status='Active' AND RenewalDate IS NOT NULL AND RenewalDate <= DATE_ADD(CURDATE(),INTERVAL 30 DAY)
+       AND RenewalDate >= DATE_SUB(CURDATE(),INTERVAL 30 DAY)${ownScope.sql ? ' AND OrganizationID = ?' : ''}`,
+    ownScope.params
+  );
+  candidates.push(...renewals.map(row=>({OrganizationID:row.OrganizationID,ReminderType:'lease_renewal',EntityType:`${row.EntityType}-lease`,EntityID:row.LeaseID,Title:'Lease renewal due',Message:`Lease version ${row.Version} renewal date is ${String(row.RenewalDate).slice(0,10)}`,DueAt:row.RenewalDate})));
+  const [dueRents] = await conn.query(
+    `SELECT s.OrganizationID,s.ScheduleID,l.EntityType,s.DueDate,s.Balance FROM LeaseSchedule s
+     JOIN PropertyLease l ON l.LeaseID=s.LeaseID
+     WHERE s.Balance > 0 AND s.Status NOT IN ('Waived','Cancelled') AND s.DueDate <= CURDATE()
+       ${ownScope.sql ? ' AND s.OrganizationID = ?' : ''}`,
+    ownScope.params
+  );
+  candidates.push(...dueRents.map(row=>({OrganizationID:row.OrganizationID,ReminderType:'rent_due',EntityType:`${row.EntityType}-schedule`,EntityID:row.ScheduleID,Title:'Rent payment due',Message:`Outstanding balance ${row.Balance} is due`,DueAt:row.DueDate})));
+  const [closing] = await conn.query(
+    `SELECT OrganizationID,EntityType,LeaseID,Version,ClosureDate FROM PropertyLease
+     WHERE Status='Closing'${ownScope.sql ? ' AND OrganizationID = ?' : ''}`,
+    ownScope.params
+  );
+  candidates.push(...closing.map(row=>({OrganizationID:row.OrganizationID,ReminderType:'incomplete_closeout',EntityType:`${row.EntityType}-lease`,EntityID:row.LeaseID,Title:'Incomplete lease close-out',Message:`Lease version ${row.Version} close-out requires completion`,DueAt:row.ClosureDate})));
+  const [subscriptions] = await conn.query(
+    `SELECT OrganizationID,Name,SubscRenewDate,EndDateSubsc FROM Organization
+     WHERE Status=1 AND COALESCE(SubscRenewDate,EndDateSubsc) IS NOT NULL
+       AND COALESCE(SubscRenewDate,EndDateSubsc) <= DATE_ADD(CURDATE(),INTERVAL 30 DAY)
+       AND COALESCE(SubscRenewDate,EndDateSubsc) >= DATE_SUB(CURDATE(),INTERVAL 30 DAY)
+       ${isPlatformAdmin(req.user) ? '' : ' AND OrganizationID = ?'}`,
+    isPlatformAdmin(req.user) ? [] : [req.user.organizationId]
+  );
+  candidates.push(...subscriptions.map(row=>({OrganizationID:row.OrganizationID,ReminderType:'subscription_expiry',EntityType:'organization',EntityID:row.OrganizationID,Title:'Organization subscription renewal',Message:`${row.Name} subscription renewal is due on ${String(row.SubscRenewDate||row.EndDateSubsc).slice(0,10)}`,DueAt:row.SubscRenewDate||row.EndDateSubsc})));
+  await conn.beginTransaction();
+  for (const reminder of candidates) {
+    await conn.query(
+      `INSERT IGNORE INTO Reminder (OrganizationID,ReminderType,EntityType,EntityID,Title,Message,DueAt)
+       VALUES (?,?,?,?,?,?,?)`,
+      [reminder.OrganizationID,reminder.ReminderType,reminder.EntityType,String(reminder.EntityID),reminder.Title,reminder.Message,reminder.DueAt]
+    );
+  }
+  await conn.commit();
+  res.json({data:{generated:candidates.length}});
+} catch (e) { await conn.rollback().catch(()=>{}); next(e); } finally { conn.release(); } });
+
+router.post('/reminders/:reminderId/action', requireWriteAccess, requireAccess('notifications', 'manage'), async (req, res, next) => { const conn = await pool.getConnection(); try {
+  await conn.beginTransaction();
+  const action = String(req.body?.Action ?? '');
+  if (!['read','dismiss','snooze'].includes(action)) throw bad('Reminder action is invalid');
+  const ownScope = scope(req);
+  const [rows] = await conn.query(`SELECT * FROM Reminder WHERE ReminderID=?${ownScope.sql} LIMIT 1 FOR UPDATE`,[req.params.reminderId,...ownScope.params]);
+  if (!rows.length) throw bad('Reminder not found',404);
+  let status='Unread', snoozedUntil=null, dismissReason=null, dismissedBy=null;
+  if(action==='read') status='Read';
+  if(action==='dismiss'){const reason=String(req.body?.Reason??'').trim();if(!reason)throw bad('A dismissal reason is required');status='Dismissed';dismissReason=reason.slice(0,500);dismissedBy=req.user.email}
+  if(action==='snooze'){if(!req.body?.SnoozedUntil)throw bad('Snooze date is required');snoozedUntil=dateValue(req.body.SnoozedUntil,'Snooze date');status='Snoozed'}
+  await conn.query('UPDATE Reminder SET Status=?,SnoozedUntil=?,DismissReason=?,DismissedBy=? WHERE ReminderID=?',[status,snoozedUntil,dismissReason,dismissedBy,rows[0].ReminderID]);
+  await appendActivity(conn,{organizationId:rows[0].OrganizationID,entityType:'reminders',entityId:rows[0].ReminderID,action:`reminder_${action}`,changes:{before:rows[0],status,snoozedUntil,dismissReason},user:req.user});
+  await conn.commit();
+  res.json({data:{...rows[0],Status:status,SnoozedUntil:snoozedUntil,DismissReason:dismissReason,DismissedBy:dismissedBy}});
+} catch (e) { await conn.rollback().catch(()=>{}); next(e); } finally { conn.release(); } });
 
 router.get('/expenses', requireAccess('expenses', 'view'), async (req, res, next) => { try {
   const ownScope = scope(req);

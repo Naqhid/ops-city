@@ -3,6 +3,7 @@ export type Page =
   | 'investor-relation' | 'tenants' | 'building-rents' | 'building-expenses'
   | 'sources' | 'banks' | 'financial' | 'available' | 'building-cost' | 'owners' | 'investments'
   | 'master-organizations' | 'master-roles' | 'master-users'
+  | 'org-profile' | 'notifications' | 'reports-full' | 'invoices'
 
 export type NavGroup = 'assets' | 'tenant' | 'expenses' | 'financials' | 'reports' | 'master'
 

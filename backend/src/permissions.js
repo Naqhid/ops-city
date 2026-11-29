@@ -13,6 +13,7 @@ const DATA_PERMISSIONS = [
   'tenant_leases.view', 'tenant_leases.create', 'tenant_leases.edit', 'tenant_leases.payment', 'tenant_leases.invoice', 'tenant_leases.renew', 'tenant_leases.close_out',
   'agreements.view', 'agreements.edit_templates', 'agreements.generate', 'agreements.download', 'agreements.email',
   'reports.view', 'reports.export',
+  'notifications.view', 'notifications.manage',
   'finance.view', 'finance.post',
 ];
 
