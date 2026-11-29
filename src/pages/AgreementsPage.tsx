@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Download, FileText, Pencil, Plus, RefreshCw, Search } from 'lucide-react'
+import { Download, FileText, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { PageHeader, TableWrap, TableHead, Th, Pagination } from '../shared'
 import { api } from '../lib/api'
 
@@ -48,6 +48,17 @@ export function AgreementsPage({ onDraft }: { onDraft: (name: string) => void })
     URL.revokeObjectURL(url)
   }
 
+  const deleteTemplate = async (row: AgreementTemplate) => {
+    if (!window.confirm(`Delete the "${row.TemplateName}" agreement template? Generated agreements remain preserved.`)) return
+    setError('')
+    try {
+      await api.remove('agreements', row.AgreementID)
+      setRows(current => current.filter(item => item.AgreementID !== row.AgreementID))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not delete agreement template.')
+    }
+  }
+
   return <div className="page-stack">
     <PageHeader title="Contract Agreements" subtitle="Create, maintain and generate agreement templates."
       action={<div className="flex gap-2"><button className="secondary-btn" onClick={exportCsv}><Download size={16}/> Export</button><button className="secondary-btn" onClick={() => void load()}><RefreshCw size={16}/> Refresh</button><button className="primary-btn" onClick={() => onDraft('Building Agreement')}><Plus size={16}/> New template</button></div>} />
@@ -58,7 +69,7 @@ export function AgreementsPage({ onDraft }: { onDraft: (name: string) => void })
         {loading ? <tr><td colSpan={4} className="p-8 text-center">Loading templates…</td></tr> : filteredRows.length === 0 ? <tr><td colSpan={4} className="p-8 text-center">{error ? 'Templates could not be loaded.' : 'No templates found. Create a template to get started.'}</td></tr> : filteredRows.map(row => <tr key={row.AgreementID}>
           <td><div className="table-title"><span className="doc-icon"><FileText size={16}/></span><div><b>{row.TemplateName}</b><small>Saved agreement template</small></div></div></td>
           <td><span className="badge green">Saved</span></td><td>{row.UpdatedAt || row.CreatedAt ? new Date(row.UpdatedAt || row.CreatedAt || '').toLocaleDateString() : '—'}</td>
-          <td><button className="template-btn" onClick={() => onDraft(row.TemplateName)}><Pencil size={14}/> Edit Template</button></td>
+          <td><div className="flex gap-2"><button className="template-btn" onClick={() => onDraft(row.TemplateName)}><Pencil size={14}/> Edit Template</button><button className="template-btn text-red-600" onClick={() => void deleteTemplate(row)}><Trash2 size={14}/> Delete</button></div></td>
         </tr>)}
       </tbody></TableWrap><Pagination total={filteredRows.length}/>
     </div>

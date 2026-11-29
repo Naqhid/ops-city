@@ -247,6 +247,13 @@ export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser
                 >
                   <Download size={12} /> Export CSV
                 </button>
+                <button
+                  onClick={() => window.print()}
+                  disabled={!filtered.length}
+                  style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '7px 14px', border: '1px solid #dbe3ef', borderRadius: 9, background: '#fff', color: filtered.length ? '#374151' : '#9ca3af', fontSize: 11, fontWeight: 700, cursor: filtered.length ? 'pointer' : 'default' }}
+                >
+                  Print / PDF
+                </button>
               </div>
             </div>
 

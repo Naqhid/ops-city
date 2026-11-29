@@ -353,3 +353,138 @@ export function NotificationsPanel({ hasPermission }: { hasPermission: (p: strin
     </div>
   )
 }
+
+export function NotificationsPage({
+  hasPermission,
+  onBack,
+}: {
+  hasPermission: (permission: string) => boolean
+  onBack: () => void
+}) {
+  const [reminders, setReminders] = useState<Reminder[]>([])
+  const [loading, setLoading] = useState(true)
+  const [generating, setGenerating] = useState(false)
+  const [error, setError] = useState('')
+  const [filter, setFilter] = useState<'all' | 'unread' | 'snoozed'>('all')
+  const canManage = hasPermission('notifications.manage')
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await apiRequest<{ data: Reminder[] }>('/workflows/reminders')
+      setReminders(res.data)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load notifications')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { void load() }, [load])
+
+  const action = async (reminder: Reminder, act: 'read' | 'dismiss' | 'snooze', extra: Record<string, string> = {}) => {
+    try {
+      await apiRequest(`/workflows/reminders/${reminder.ReminderID}/action`, {
+        method: 'POST',
+        body: JSON.stringify({ Action: act, ...extra }),
+      })
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : `Could not ${act} notification`)
+    }
+  }
+
+  const dismiss = async (reminder: Reminder) => {
+    const critical = reminder.ReminderType.includes('expiry') || reminder.ReminderType.includes('closeout')
+    const reason = critical
+      ? window.prompt(`Enter a reason to dismiss "${reminder.Title}" (required):`)?.trim()
+      : 'Acknowledged'
+    if (!reason) return
+    await action(reminder, 'dismiss', { Reason: reason })
+  }
+
+  const snooze = async (reminder: Reminder) => {
+    const tomorrow = new Date()
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    const date = window.prompt('Snooze until (YYYY-MM-DD):', tomorrow.toISOString().slice(0, 10))?.trim()
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return
+    await action(reminder, 'snooze', { SnoozedUntil: date })
+  }
+
+  const generate = async () => {
+    setGenerating(true)
+    setError('')
+    try {
+      await apiRequest('/workflows/reminders/generate', { method: 'POST' })
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not generate notifications')
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  const visible = reminders.filter(reminder =>
+    filter === 'all'
+      ? reminder.Status !== 'Dismissed'
+      : filter === 'unread'
+        ? reminder.Status === 'Unread'
+        : reminder.Status === 'Snoozed'
+  )
+
+  return (
+    <div style={{ maxWidth: 980, margin: '0 auto', padding: '20px 24px' }}>
+      <button onClick={onBack} style={{ border: 'none', background: 'none', color: '#2563eb', cursor: 'pointer', marginBottom: 14, padding: 0 }}>← Back to dashboard</button>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 18 }}>
+        <div>
+          <h1 style={{ margin: 0, color: '#1a3155', fontSize: 24 }}>Notifications & Reminders</h1>
+          <p style={{ margin: '5px 0 0', color: '#6b7280', fontSize: 13 }}>Track expiries, overdue rent, renewals and close-outs.</p>
+        </div>
+        {canManage && (
+          <button className="primary-btn" onClick={() => void generate()} disabled={generating}>
+            <RefreshCw size={15} style={{ animation: generating ? 'spin 1s linear infinite' : undefined }} />
+            {generating ? 'Scanning…' : 'Scan reminders'}
+          </button>
+        )}
+      </div>
+
+      {error && <div role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', borderRadius: 10, padding: 12, marginBottom: 14 }}>{error}</div>}
+
+      <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+        {(['all', 'unread', 'snoozed'] as const).map(value => (
+          <button key={value} onClick={() => setFilter(value)} style={{ border: 'none', borderRadius: 8, padding: '7px 12px', cursor: 'pointer', background: filter === value ? '#eff6ff' : '#fff', color: filter === value ? '#2563eb' : '#6b7280', fontWeight: 700, fontSize: 12 }}>
+            {value === 'all' ? 'Active' : value[0].toUpperCase() + value.slice(1)}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ background: '#fff', border: '1px solid #e3eaf5', borderRadius: 14, overflow: 'hidden' }}>
+        {loading ? (
+          <div style={{ padding: 48, textAlign: 'center', color: '#9ca3af' }}>Loading reminders…</div>
+        ) : visible.length === 0 ? (
+          <div style={{ padding: 48, textAlign: 'center', color: '#9ca3af' }}>No notifications found.</div>
+        ) : visible.map(reminder => (
+          <article key={reminder.ReminderID} style={{ display: 'flex', gap: 12, padding: '16px 18px', borderBottom: '1px solid #f1f5f9', background: reminder.Status === 'Unread' ? '#fafcff' : '#fff' }}>
+            <span style={{ fontSize: 22 }}>{typeIcon(reminder.ReminderType)}</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                <strong style={{ color: '#1e3a5f', fontSize: 13 }}>{reminder.Title}</strong>
+                <span style={{ color: '#9ca3af', fontSize: 11, whiteSpace: 'nowrap' }}>{relativeTime(reminder.CreatedAt)}</span>
+              </div>
+              <p style={{ margin: '5px 0 8px', color: '#64748b', fontSize: 12, lineHeight: 1.5 }}>{reminder.Message}</p>
+              {reminder.DueAt && <div style={{ color: typeColor(reminder.ReminderType), fontSize: 11, marginBottom: 8 }}>Due {String(reminder.DueAt).slice(0, 10)}</div>}
+              {canManage && (
+                <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+                  {reminder.Status === 'Unread' && <button className="secondary-btn" onClick={() => void action(reminder, 'read')}><Check size={13}/> Mark read</button>}
+                  <button className="secondary-btn" onClick={() => void snooze(reminder)}><Clock size={13}/> Snooze</button>
+                  <button className="secondary-btn" onClick={() => void dismiss(reminder)}><X size={13}/> Dismiss</button>
+                </div>
+              )}
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  )
+}
