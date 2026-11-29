@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { apiBlob, apiRequest, apiUpload, createResource, listAll, updateResource } from "../lib/api";
 import { Eye, Pencil, Trash2 } from "lucide-react";
 import { DataTable } from "../shared";
+import { TenantAgreementsTab } from "./TenantAgreementsTab";
+import { InvoiceHistoryModal } from "./InvoiceHistoryModal";
 
 type Building = {
   id: string; recordId: string; organizationId: string; name: string; type: string; category: string; categoryName: string;
@@ -147,7 +149,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   useEffect(() => { void loadDirectory(); }, []);
   const [selectedBuilding, setSelectedBuilding] = useState<Building | null>(null);
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
-  const [tab, setTab] = useState<"Tenant" | "Other Details" | "Transactions" | "History">("Tenant");
+  const [tab, setTab] = useState<"Tenant" | "Other Details" | "Transactions" | "Agreements" | "History">("Tenant");
   const [buildingSearch, setBuildingSearch] = useState("");
   const [tenantSearch, setTenantSearch] = useState("");
   const [form, setForm] = useState<Record<string, string>>({});
@@ -178,8 +180,27 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
       .map(u => ({label: `${String(u.UnitName ?? `Unit ${u.UnitID}`)}${u.UnitCode ? ` (${u.UnitCode})` : ""}`, value: String(u.UnitID)}));
   }, [floorRows, unitRows, selectedBuilding, selectedTenant, tenants]);
 
+  const [showInvoiceHistory, setShowInvoiceHistory] = useState(false);
+
+  // Unsaved-changes guard
+  const [isDirty, setIsDirty] = useState(false);
+  const updateForm = (key: string, value: string) => { setForm(prev => ({ ...prev, [key]: value })); setIsDirty(true); };
+  const handleBackToTenants = () => {
+    if (isDirty && !window.confirm("You have unsaved changes. Discard and go back?")) return;
+    setSelectedTenant(null);
+    setIsDirty(false);
+  };
+
+  // Permission helper based on user stored in localStorage
+  const hasPermission = (p: string) => {
+    try {
+      const user = JSON.parse(localStorage.getItem('cityapp_user') || 'null');
+      return !!(user?.permissions?.some((v: string) => v === '*' || v === p));
+    } catch { return false; }
+  };
+
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2800); };
-  const updateForm = (key: string, value: string) => setForm(prev => ({ ...prev, [key]: value }));
+
   const loadTenantLease = async (tenantId: number) => {
     setLeaseLoading(true);
     try {
@@ -219,6 +240,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   };
   const openTenant = (tenant: Tenant) => {
     setSelectedTenant(tenant); setTab("Tenant");
+    setIsDirty(false);
     const row = tenant.raw;
     setForm({
       organization: "", building: selectedBuilding?.name ?? "", buildingNumber: "", zone: "", street: "", address1: "", address2: "", city: "",
