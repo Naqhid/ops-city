@@ -9,7 +9,7 @@ const router = Router();
 router.use(requireOrganization);
 const upload = multer({storage: multer.memoryStorage(), limits: {fileSize: 10 * 1024 * 1024, files: 1}});
 const bad = (message, status = 400) => Object.assign(new Error(message), {status});
-const typeIds = {Identification: 1, Contract: 2, Receipt: 3, Other: 4};
+const typeIds = {Identification: 1, Contract: 2, Receipt: 3, Other: 4, 'Close-out': 5};
 const allowedTypes = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/plain',
   'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

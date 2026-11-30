@@ -151,12 +151,25 @@ router.use('/:resource', async (req, res, next) => {
 // Business rules that apply on top of generic CRUD.
 async function validateWrite(req, name, data, id) {
   if (name === 'buildings') {
-    if (data.BlCode !== undefined && String(data.BlCode).trim()) {
-      const orgScopeSql = isPlatformAdmin(req.user) ? '' : ' AND Organization_OrganizationID = ?';
-      const params = [String(data.BlCode).trim(), id || 0, ...(isPlatformAdmin(req.user) ? [] : [req.user.organizationId])];
-      const [duplicates] = await pool.query(`SELECT BuildingID FROM Building WHERE BlCode = ? AND BuildingID <> ?${orgScopeSql} LIMIT 1`, params);
+    let current = {};
+    if (id) {
+      const [rows] = await pool.query('SELECT BuildingName,BlCode,Organization_OrganizationID FROM Building WHERE BuildingID = ?' + (isPlatformAdmin(req.user) ? '' : ' AND Organization_OrganizationID = ?'), isPlatformAdmin(req.user) ? [id] : [id, req.user.organizationId]);
+      current = rows[0] || {};
+    }
+    const buildingName = String(data.BuildingName ?? current.BuildingName ?? '').trim();
+    const buildingCode = String(data.BlCode ?? current.BlCode ?? '').trim();
+    const organizationId = data.Organization_OrganizationID ?? current.Organization_OrganizationID ?? req.user.organizationId;
+    if (!buildingName) throw Object.assign(new Error('Building name is required'), {status: 400});
+    if (!buildingCode) throw Object.assign(new Error('Building code is required'), {status: 400});
+    if (!organizationId) throw Object.assign(new Error('Select an organization for this building'), {status: 400});
+    const scopeSql = ' AND Organization_OrganizationID = ?';
+    if (data.BlCode !== undefined || id) {
+      const params = [buildingCode, id || 0, organizationId];
+      const [duplicates] = await pool.query(`SELECT BuildingID FROM Building WHERE BlCode = ? AND BuildingID <> ?${scopeSql} LIMIT 1`, params);
       if (duplicates.length) throw Object.assign(new Error('Building code must be unique within the organization'), {status: 409});
     }
+    const [duplicateNames] = await pool.query(`SELECT BuildingID FROM Building WHERE LOWER(TRIM(BuildingName)) = LOWER(?) AND BuildingID <> ?${scopeSql} LIMIT 1`, [buildingName, id || 0, organizationId]);
+    if (duplicateNames.length) throw Object.assign(new Error('Building name must be unique within the organization'), {status: 409});
     return;
   }
   if (name === 'floors') {
@@ -186,12 +199,14 @@ async function validateWrite(req, name, data, id) {
     const scopeParams = isPlatformAdmin(req.user) ? [] : [req.user.organizationId, req.user.organizationId];
     const [parent] = await pool.query(`SELECT f.FloorID FROM Floor f JOIN Building b ON b.BuildingID=f.Building_BuildingID WHERE f.FloorID = ?${scopeSql} LIMIT 1`, [floorId, ...scopeParams]);
     if (!parent.length) throw Object.assign(new Error('Unit floor does not belong to your organization'), {status: 403});
+    if (data.ProfileUnitStatus !== undefined && !['Available', 'Occupied', 'Reserved', 'Under Maintenance', 'Inactive', 'Archived'].includes(String(data.ProfileUnitStatus))) throw Object.assign(new Error('Unit occupancy status is invalid'), {status: 400});
     const [duplicates] = await pool.query(`SELECT u.UnitID FROM Unit u JOIN Floor f ON f.FloorID=u.Floor_FloorID WHERE f.Building_BuildingID=(SELECT Building_BuildingID FROM Floor WHERE FloorID=?) AND LOWER(u.UnitName)=LOWER(?) AND u.UnitID<>? LIMIT 1`, [floorId, String(unitName).trim(), id || 0]);
     if (duplicates.length) throw Object.assign(new Error('Unit name must be unique within the building'), {status: 409});
     return;
   }
   if (name === 'tenants') {
     let values = data;
+    let currentTenant = null;
     if (id) {
       const tenantScope = orgScope(req, 'OrganizationID');
       const [current] = await pool.query(
@@ -199,6 +214,7 @@ async function validateWrite(req, name, data, id) {
         [id, ...tenantScope.params]
       );
       if (!current.length) return;
+      currentTenant = current[0];
       values = {...current[0], ...data};
     }
     if (!values.BuildingID || !values.FloorID || !values.UnitID) {
@@ -220,6 +236,12 @@ async function validateWrite(req, name, data, id) {
     if (!allocation.length) throw Object.assign(new Error('The selected unit and floor do not belong to this building'), {status: 400});
     const activeStatus = String(values.Status ?? 'Active').toLowerCase();
     if (!['inactive', 'vacated', 'terminated', 'closed'].includes(activeStatus)) {
+      const unitSchema = await schema('Unit');
+      if (unitSchema.cols.has('ProfileUnitStatus') && (!id || Number(values.UnitID) !== Number(currentTenant?.UnitID))) {
+        const unitScope = orgScope(req, 'OrganizationID');
+        const [unitStatus] = await pool.query(`SELECT ProfileUnitStatus FROM Unit WHERE UnitID = ?${unitScope.sql} LIMIT 1`, [values.UnitID, ...unitScope.params]);
+        if (!unitStatus.length || unitStatus[0].ProfileUnitStatus !== 'Available') throw conflict('A tenant can only be allocated to a unit marked Available');
+      }
       const [occupied] = await pool.query(
         `SELECT TenantID FROM Tenant WHERE UnitID = ? AND Status NOT IN ('Inactive','InActive','Vacated','Terminated','Closed')
          AND TenantID <> ? LIMIT 1`,

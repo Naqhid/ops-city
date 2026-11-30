@@ -170,6 +170,11 @@ export function OrganizationProfile({
     }
   }
 
+  const previewDoc = async (id: number) => {
+    try { const blob = await apiBlob(`/org-files/${id}/download`); const url = URL.createObjectURL(blob); window.open(url, '_blank', 'noopener,noreferrer'); window.setTimeout(() => URL.revokeObjectURL(url), 60000) }
+    catch (e) { setNotice(e instanceof Error ? e.message : 'Could not preview document') }
+  }
+
   const exportCsv = (rows: any[], filename: string) => {
     if (!rows.length) { setNotice('No data to export.'); return }
     const cols = Object.keys(rows[0])
@@ -453,6 +458,7 @@ export function OrganizationProfile({
                         <td style={tdCls}>{d.Title || '—'}</td>
                         <td style={tdCls}>{d.CreatedAt?.slice(0, 10) || '—'}</td>
                         <td style={{ ...tdCls, whiteSpace: 'nowrap' }}>
+                          <button onClick={() => void previewDoc(d.FileID)} style={actionBtn}><FileText size={12} /> Preview</button>
                           <button onClick={() => void downloadDoc(d.FileID, d.FileName)} style={actionBtn}><Download size={12} /> Download</button>
                           {isAdmin && <button onClick={() => void deleteDoc(d.FileID, d.FileName)} style={{ ...actionBtn, color: '#dc2626', borderColor: '#fee2e2' }}><Trash2 size={12} /> Delete</button>}
                         </td>

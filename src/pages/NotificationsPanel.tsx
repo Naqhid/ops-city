@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Bell, BellOff, Check, Clock, RefreshCw, X } from 'lucide-react'
+import { Bell, BellOff, Check, Clock, Mail, RefreshCw, X } from 'lucide-react'
 import { apiRequest } from '../lib/api'
 
 type Reminder = {
@@ -51,6 +51,7 @@ export function NotificationsPanel({ hasPermission, onViewRecord }: { hasPermiss
   const [loading, setLoading] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [filter, setFilter] = useState<'all' | 'unread'>('unread')
   const ref = useRef<HTMLDivElement>(null)
 
@@ -132,6 +133,13 @@ export function NotificationsPanel({ hasPermission, onViewRecord }: { hasPermiss
     const until = window.prompt('Snooze until (YYYY-MM-DD):', tomorrow.toISOString().slice(0, 10))?.trim()
     if (!until || !/^\d{4}-\d{2}-\d{2}$/.test(until)) return
     await action(r.ReminderID, 'snooze', { SnoozedUntil: until })
+  }
+  const emailReminder = async (r: Reminder) => {
+    if (!canManage) return
+    const to = window.prompt(`Send "${r.Title}" to which email address?`)?.trim()
+    if (!to) return
+    try { await apiRequest(`/workflows/reminders/${r.ReminderID}/email`, {method: 'POST', body: JSON.stringify({To: to})}); setNotice(`Reminder emailed to ${to}.`); window.setTimeout(() => setNotice(''), 4000) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not email reminder') }
   }
 
   const visible = reminders.filter(r =>
@@ -244,6 +252,7 @@ export function NotificationsPanel({ hasPermission, onViewRecord }: { hasPermiss
                 {error}
               </div>
             )}
+            {notice && <div role="status" style={{padding:'8px 16px',background:'#f0fdf4',color:'#15803d',fontSize:12}}>{notice}</div>}
             {loading && (
               <div style={{ padding: 32, textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>
                 Loading reminders…
@@ -306,6 +315,7 @@ export function NotificationsPanel({ hasPermission, onViewRecord }: { hasPermiss
                   <div style={{ display: 'flex', gap: 6, marginTop: 8, paddingLeft: 30 }}>
                     {onViewRecord && <button onClick={() => { onViewRecord(r.EntityType, r.EntityID); setOpen(false) }} style={{ border: '1px solid #dbeafe', borderRadius: 6, padding: '3px 10px', fontSize: 10, background: '#eff6ff', cursor: 'pointer', color: '#2563eb', fontWeight: 600 }}>View record</button>}
                     {canManage && <>
+                    <button onClick={() => void emailReminder(r)} style={{ border: '1px solid #dbeafe', borderRadius: 6, padding: '3px 10px', fontSize: 10, background: '#fff', cursor: 'pointer', color: '#2563eb', fontWeight: 600 }}><Mail size={11} style={{verticalAlign:'middle',marginRight:4}}/>Email</button>
                     {r.Status === 'Unread' && (
                       <button
                         onClick={() => void action(r.ReminderID, 'read')}
@@ -368,6 +378,7 @@ export function NotificationsPage({
   const [loading, setLoading] = useState(true)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [filter, setFilter] = useState<'all' | 'unread' | 'snoozed'>('all')
   const canManage = hasPermission('notifications.manage')
 
@@ -414,6 +425,13 @@ export function NotificationsPage({
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return
     await action(reminder, 'snooze', { SnoozedUntil: date })
   }
+  const emailReminder = async (reminder: Reminder) => {
+    if (!canManage) return
+    const to = window.prompt(`Send "${reminder.Title}" to which email address?`)?.trim()
+    if (!to) return
+    try { await apiRequest(`/workflows/reminders/${reminder.ReminderID}/email`, {method: 'POST', body: JSON.stringify({To: to})}); setNotice(`Reminder emailed to ${to}.`) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not email reminder') }
+  }
 
   const generate = async () => {
     setGenerating(true)
@@ -453,6 +471,7 @@ export function NotificationsPage({
       </div>
 
       {error && <div role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', borderRadius: 10, padding: 12, marginBottom: 14 }}>{error}</div>}
+      {notice && <div role="status" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#15803d', borderRadius: 10, padding: 12, marginBottom: 14 }}>{notice}</div>}
 
       <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
         {(['all', 'unread', 'snoozed'] as const).map(value => (
@@ -480,6 +499,7 @@ export function NotificationsPage({
               {canManage && (
                 <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
                   {reminder.Status === 'Unread' && <button className="secondary-btn" onClick={() => void action(reminder, 'read')}><Check size={13}/> Mark read</button>}
+                  <button className="secondary-btn" onClick={() => void emailReminder(reminder)}><Mail size={13}/> Email</button>
                   <button className="secondary-btn" onClick={() => void snooze(reminder)}><Clock size={13}/> Snooze</button>
                   <button className="secondary-btn" onClick={() => void dismiss(reminder)}><X size={13}/> Dismiss</button>
                 </div>

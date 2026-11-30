@@ -1039,6 +1039,19 @@ router.post('/reminders/:reminderId/action', requireWriteAccess, requireAccess('
   res.json({data:{...rows[0],Status:status,SnoozedUntil:snoozedUntil,DismissReason:dismissReason,DismissedBy:dismissedBy}});
 } catch (e) { await conn.rollback().catch(()=>{}); next(e); } finally { conn.release(); } });
 
+router.post('/reminders/:reminderId/email', requireWriteAccess, requireAccess('notifications', 'manage'), async (req, res, next) => { try {
+  const ownScope = scope(req);
+  const [rows] = await pool.query(`SELECT * FROM Reminder WHERE ReminderID=?${ownScope.sql} LIMIT 1`, [req.params.reminderId, ...ownScope.params]);
+  if (!rows.length) throw bad('Reminder not found', 404);
+  const to = String(req.body?.To ?? '').trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) throw bad('A valid recipient email is required');
+  const reminder = rows[0];
+  const {transport, from} = createMailer();
+  await transport.sendMail({from, to, subject: reminder.Title.slice(0, 200), text: `${reminder.Message}${reminder.DueAt ? `\nDue: ${String(reminder.DueAt).slice(0, 10)}` : ''}`});
+  await appendActivity(pool, {organizationId: reminder.OrganizationID, entityType: 'reminders', entityId: reminder.ReminderID, action: 'reminder_emailed', changes: {to}, user: req.user});
+  res.json({data: {ReminderID: reminder.ReminderID, EmailStatus: 'Sent', Recipient: to}});
+} catch (e) { next(e); } });
+
 router.get('/expenses', requireAccess('expenses', 'view'), async (req, res, next) => { try {
   const ownScope = scope(req);
   const filters = [], params = [];

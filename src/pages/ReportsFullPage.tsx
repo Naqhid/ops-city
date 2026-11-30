@@ -113,6 +113,18 @@ function exportCsv(rows: any[], def: ReportDef) {
   a.click()
 }
 
+function exportExcel(rows: any[], def: ReportDef) {
+  if (!rows.length) return
+  const keys = Object.keys(def.keyMap)
+  const q = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`
+  const content = [keys.map(k => q(def.keyMap[k])).join('\t'), ...rows.map(row => keys.map(k => q(fmt(row[k]))).join('\t'))].join('\r\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([content], {type: 'application/vnd.ms-excel;charset=utf-8'}))
+  a.download = `${def.id}-${new Date().toISOString().slice(0, 10)}.xls`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+
 export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser | null }) {
   const [activeReport, setActiveReport] = useState<ReportType>('tenant-rent')
   const [category, setCategory] = useState('All')
@@ -122,8 +134,18 @@ export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser
   const [error, setError] = useState('')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
+  const [organizationId, setOrganizationId] = useState('')
+  const [buildingId, setBuildingId] = useState('')
+  const [organizations, setOrganizations] = useState<{OrganizationID:number;Name:string}[]>([])
+  const [sort, setSort] = useState<{key:string;direction:'asc'|'desc'}>({key:'',direction:'asc'})
+  const canSwitchOrganization = currentUser?.role === 'admin' || currentUser?.roles?.includes('admin')
 
   const def = REPORTS.find(r => r.id === activeReport)!
+
+  useEffect(() => {
+    if (!canSwitchOrganization) return
+    apiRequest<{data:{OrganizationID:number;Name:string}[]}>('/master/organizations').then(res => setOrganizations(res.data)).catch(() => setOrganizations([]))
+  }, [canSwitchOrganization])
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
@@ -131,6 +153,8 @@ export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser
       const qs = new URLSearchParams()
       if (startDate) qs.set('startDate', startDate)
       if (endDate) qs.set('endDate', endDate)
+      if (canSwitchOrganization && organizationId) qs.set('organizationId', organizationId)
+      if (buildingId && ['available-units','occupancy','tenant-rent','owner-rent','expenses'].includes(activeReport)) qs.set('buildingId', buildingId)
       const url = `/reports/${activeReport}${qs.size ? `?${qs}` : ''}`
       const res = await apiRequest<{ data: any[] }>(url)
       setRows(res.data)
@@ -139,7 +163,7 @@ export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser
     } finally {
       setLoading(false)
     }
-  }, [activeReport, startDate, endDate])
+  }, [activeReport, startDate, endDate, organizationId, buildingId, canSwitchOrganization])
 
   useEffect(() => { void load() }, [load])
 
@@ -155,6 +179,14 @@ export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser
     (category === 'All' || r.category === category) &&
     (!query.trim() || r.name.toLowerCase().includes(query.trim().toLowerCase()))
   )
+  const sortedFiltered = useMemo(() => {
+    if (!sort.key) return filtered
+    return [...filtered].sort((a,b) => {
+      const av=a[sort.key], bv=b[sort.key], an=Number(av), bn=Number(bv)
+      const cmp=av!==''&&bv!==''&&Number.isFinite(an)&&Number.isFinite(bn)?an-bn:String(av??'').localeCompare(String(bv??''),undefined,{numeric:true,sensitivity:'base'})
+      return sort.direction==='asc'?cmp:-cmp
+    })
+  }, [filtered, sort])
 
   const catColor: Record<string, string> = {
     Financial: '#3b82f6', Property: '#8b5cf6', Tenant: '#10b981', Operations: '#f59e0b',
@@ -225,6 +257,8 @@ export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser
                 <p style={{ margin: '4px 0 0', fontSize: 12, color: '#6b7280' }}>{def.description}</p>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                {canSwitchOrganization && <select aria-label="Organization scope" value={organizationId} onChange={e=>setOrganizationId(e.target.value)} style={{border:'1px solid #e5e7eb',borderRadius:7,padding:'5px 8px',fontSize:11,background:'#fff'}}><option value="">All organizations</option>{organizations.map(org=><option key={org.OrganizationID} value={org.OrganizationID}>{org.Name}</option>)}</select>}
+                {['available-units','occupancy','tenant-rent','owner-rent','expenses'].includes(activeReport) && <select aria-label="Building filter" value={buildingId} onChange={e=>setBuildingId(e.target.value)} style={{border:'1px solid #e5e7eb',borderRadius:7,padding:'5px 8px',fontSize:11,background:'#fff'}}><option value="">All buildings</option>{[...new Map(rows.filter(row=>row.BuildingID&&row.BuildingName).map(row=>[String(row.BuildingID),String(row.BuildingName)])).entries()].map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
                 {/* Date range filters */}
                 <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11 }}>
                   <span style={{ color: '#6b7280' }}>From</span>
@@ -241,12 +275,13 @@ export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser
                   <RefreshCw size={12} /> Refresh
                 </button>
                 <button
-                  onClick={() => exportCsv(filtered, def)}
+                  onClick={() => exportCsv(sortedFiltered, def)}
                   disabled={!filtered.length}
                   style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '7px 14px', border: 'none', borderRadius: 9, background: filtered.length ? '#3b82f6' : '#e5e7eb', color: filtered.length ? '#fff' : '#9ca3af', fontSize: 11, fontWeight: 700, cursor: filtered.length ? 'pointer' : 'default' }}
                 >
                   <Download size={12} /> Export CSV
                 </button>
+                <button onClick={() => exportExcel(sortedFiltered,def)} disabled={!sortedFiltered.length} style={{display:'flex',alignItems:'center',gap:5,padding:'7px 12px',border:'1px solid #dbe3ef',borderRadius:9,background:'#fff',fontSize:11,fontWeight:700,cursor:sortedFiltered.length?'pointer':'default',color:sortedFiltered.length?'#374151':'#9ca3af'}}>Export Excel</button>
                 <button
                   onClick={() => window.print()}
                   disabled={!filtered.length}
@@ -291,18 +326,19 @@ export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser
                   <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
                     <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e5e7eb' }}>
                       {def.columns.map(col => (
-                        <th key={col} style={{ padding: '10px 12px', textAlign: 'left', fontSize: 10, fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '.06em', whiteSpace: 'nowrap' }}>{col}</th>
+                        <th key={col} onClick={()=>{const key=Object.keys(def.keyMap).find(k=>def.keyMap[k]===col)||col;setSort(prev=>({key,direction:prev.key===key&&prev.direction==='asc'?'desc':'asc'}))}} style={{ padding: '10px 12px', textAlign: 'left', fontSize: 10, fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '.06em', whiteSpace: 'nowrap',cursor:'pointer' }}>{col}{sort.key===(Object.keys(def.keyMap).find(k=>def.keyMap[k]===col)||col)?(sort.direction==='asc'?' ▲':' ▼'):''}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.slice(0, 1000).map((row, i) => (
+                    {sortedFiltered.slice(0, 1000).map((row, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f4f7fb', background: i % 2 === 0 ? '#fff' : '#fafbfd' }}>
                         {Object.keys(def.keyMap).map(key => {
                           const v = row[key]
                           const label = fmt(v)
                           const isStatus = key === 'Status' || key === 'TenantStatus'
                           const isMoney = ['ExpectedAmount', 'PaidAmount', 'Balance', 'Amount', 'MonthlyRent', 'SubAmount'].includes(key)
+                          const currency = row.Currency ?? row.currency ?? ''
                           return (
                             <td key={key} style={{ padding: '9px 12px', color: '#374151', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                               {isStatus ? (
@@ -312,7 +348,7 @@ export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser
                                   color: v === 'Paid' ? '#16a34a' : v === 'Pending' ? '#854d0e' : v === 'Partially Paid' ? '#1d4ed8' : v === 'Active' ? '#16a34a' : '#6b7280',
                                 }}>{label}</span>
                               ) : isMoney && v !== null && v !== undefined ? (
-                                <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{currency ? `${currency} ` : ''}{Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                               ) : label}
                             </td>
                           )

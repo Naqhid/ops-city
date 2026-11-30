@@ -332,7 +332,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
         .then(response => setAttachments(response.data.map(row => ({
           id: Number(row.ID),
           name: String(row.Name ?? ""),
-          type: ({1:"Identification",2:"Contract",3:"Receipt",4:"Other"} as Record<number,string>)[Number(row.TypeID)] ?? "Other",
+          type: ({1:"Identification",2:"Contract",3:"Receipt",4:"Other",5:"Close-out"} as Record<number,string>)[Number(row.TypeID)] ?? "Other",
           title: String(row.Title ?? row.Name ?? ""),
           updatedDate: dateForInput(row.UpdatedDate),
         }))))
@@ -691,6 +691,10 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { notify(`Could not download tenant document: ${e instanceof Error ? e.message : "request failed"}`); }
   };
+  const previewAttachment = async (document: TenantDocument) => {
+    try { const blob = await apiBlob(`/tenant-files/${document.id}/download`); const url = URL.createObjectURL(blob); window.open(url, '_blank', 'noopener,noreferrer'); window.setTimeout(() => URL.revokeObjectURL(url), 60000); }
+    catch (e) { notify(`Could not preview tenant document: ${e instanceof Error ? e.message : "request failed"}`); }
+  };
   const showForm = (key: string, label: string, required = false, options?: (string | {label: string; value: string})[], disabled = false) => <Field label={label} value={form[key] ?? ""} onChange={v => updateForm(key, v)} required={required} options={options} disabled={disabled} />;
   const showSchedule = (key: keyof typeof schedule, label: string, options?: string[], type = "text") => <Field label={label} type={type} value={schedule[key]} onChange={v => setSchedule(p => ({ ...p, [key]: v }))} options={options} />;
 
@@ -726,7 +730,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
           {loading ? <p className="p-5 text-sm text-slate-500">Loading tenantsâ€¦</p> : <DataTable data={filteredTenants.map(t=>({...t,tenantId:String(t.id),phone:String(t.raw.Phone||t.raw.ContactNo||t.raw.ContactNumber||""),email:String(t.raw.Email||t.raw.ContactEmail||t.raw.TenantEmail||""),leaseEnd:String(t.raw.ContractEndDate||t.raw.EndDate||"").slice(0,10)}))} columns={[{key:"tenantId",label:"Tenant ID"},{key:"name",label:"Tenant Name",render:(val,row)=>(<button className="font-semibold text-sky-700 hover:underline" onClick={()=>openTenant(row)}>{val}</button>)},{key:"type",label:"Tenant Type"},{key:"status",label:"Tenant Status",render:(val)=>(<span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${val === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{val}</span>)},{key:"floor",label:"Floor"},{key:"unit",label:"Unit"},{key:"phone",label:"Phone"},{key:"email",label:"Email"},{key:"leaseEnd",label:"Lease end date"}]} pageSize={25} emptyMessage="No tenants found" onRowClick={(row)=>openTenant(row)}/> }
         </div>
       </> : <>
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><button onClick={() => setSelectedTenant(null)} className="mb-2 text-sm font-semibold text-sky-700 hover:underline">â† Back to tenants</button><h1 className="text-2xl font-bold text-slate-900">{selectedTenant.name}</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} / {selectedTenant.floor} / Unit {selectedTenant.unit}</p></div><div className="flex gap-2"><Button tone="light" onClick={() => { setSelectedTenant(null); }}>Close</Button><Button onClick={saveAll}>Save changes</Button></div></div>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><button onClick={handleBackToTenants} className="mb-2 text-sm font-semibold text-sky-700 hover:underline">â† Back to tenants</button><h1 className="text-2xl font-bold text-slate-900">{selectedTenant.name}</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} / {selectedTenant.floor} / Unit {selectedTenant.unit}</p></div><div className="flex gap-2"><Button tone="light" onClick={handleBackToTenants}>Close</Button><Button onClick={saveAll}>Save changes</Button></div></div>
         <div className="mb-5 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
           {(["Tenant", "Other Details", "Transactions", "Close Out", "Lease Versions", "Agreements", "History"] as const).map(t => <button key={t} onClick={() => { setTab(t as any); if (t === "History" && selectedTenant.id > 0) void loadTenantHistory(selectedTenant.id).catch(() => {}); if (t === "Lease Versions" && selectedTenant.id > 0) void loadLeaseVersions(selectedTenant.id).catch(() => {}); }} className={`rounded-lg px-5 py-3 text-sm font-semibold transition ${tab === t ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"}`}>{t}</button>)}
         </div>
@@ -799,7 +803,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
             <div className="mt-6 grid gap-5 lg:grid-cols-2">
               <div className="rounded-xl border border-dashed border-slate-300 p-4">
                 <h4 className="mb-4 font-semibold text-slate-700">Supporting Documents</h4>
-                <div className="grid gap-3 sm:grid-cols-2"><Field label="Type" value={attachmentType} onChange={setAttachmentType} options={["Identification", "Contract", "Receipt", "Other"]}/><Field label="Title" value={attachmentTitle} onChange={setAttachmentTitle}/></div>
+                <div className="grid gap-3 sm:grid-cols-2"><Field label="Type" value={attachmentType} onChange={setAttachmentType} options={["Identification", "Contract", "Receipt", "Close-out", "Other"]}/><Field label="Title" value={attachmentTitle} onChange={setAttachmentTitle}/></div>
                 <label className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center hover:border-sky-400"><span className="text-2xl text-slate-400">â‡§</span><span className="mt-2 text-sm font-medium text-slate-600">{attachmentFile ? attachmentFile.name : "Drag and drop a file or click to browse"}</span><input type="file" className="hidden" onChange={e => setAttachmentFile(e.target.files?.[0] ?? null)} /></label>
                 <Button onClick={uploadAttachment} >Upload</Button>
                 {attachments.length > 0 && <div className="mt-3 space-y-2">{attachments.map(document => <div key={document.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-2 text-xs"><span>{document.title} <span className="text-slate-400">({document.type})</span></span><div className="flex gap-3"><button className="text-sky-700" onClick={() => void downloadAttachment(document)}>Download</button><button className="text-rose-600" onClick={() => void removeAttachment(document.id)}>Remove</button></div></div>)}</div>}
@@ -839,7 +843,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
               </label>
             </div>
             <div className="mt-5"><SimpleTable headers={["Attachment", "Title", "Type", "Uploaded", "Actions"]}>
-              {attachments.map(document => <tr key={document.id}><td className="px-4 py-3">{document.name}</td><td className="px-4 py-3">{document.title}</td><td className="px-4 py-3">{document.type}</td><td className="px-4 py-3">{document.updatedDate || "â€”"}</td><td className="px-4 py-3"><div className="flex gap-2"><Button tone="light" onClick={() => void downloadAttachment(document)}>Download</Button><Button tone="danger" onClick={() => void removeAttachment(document.id)}>Remove</Button></div></td></tr>)}
+              {attachments.map(document => <tr key={document.id}><td className="px-4 py-3">{document.name}</td><td className="px-4 py-3">{document.title}</td><td className="px-4 py-3">{document.type}</td><td className="px-4 py-3">{document.updatedDate || "â€”"}</td><td className="px-4 py-3"><div className="flex gap-2"><Button tone="light" onClick={() => void previewAttachment(document)}>Preview</Button><Button tone="light" onClick={() => void downloadAttachment(document)}>Download</Button><Button tone="danger" onClick={() => void removeAttachment(document.id)}>Remove</Button></div></td></tr>)}
             </SimpleTable>{attachments.length === 0 && <p className="px-3 py-3 text-sm text-slate-500">No documents attached.</p>}</div>
           </Section>
           <div className="flex justify-end"><Button onClick={saveAll}>Save changes</Button></div>
