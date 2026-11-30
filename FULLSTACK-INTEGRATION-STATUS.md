@@ -9,7 +9,9 @@ This package combines the current React + TypeScript frontend and Node.js + Expr
 - `backend/database/migrate.js` runs only numbered `.sql` migration files that are explicitly placed in the migrations directory. It does not run on server startup.
 
 ## Important integration status
-The backend includes health, authentication, dashboard-summary, and generic CRUD route scaffolding. The frontend has a reusable API client, but several existing pages still use static sample data or local-only form state. Therefore, this archive is a combined development package, **not yet a verified fully database-driven release**. Each page must be mapped to the real MySQL schema and connected to the corresponding API before production use.
+The backend includes health, authentication, organization-scoped dashboard and CRUD routes, role permissions, activity history, lease/schedule workflows, property expenses, documents, reminders, agreements, and invoice APIs. The frontend is integrated for the core organizations, users, roles, buildings, tenants, leases, expenses, invoices, reports, and notifications surfaces.
+
+Remaining work should be production hardening and database/migration verification rather than greenfield page implementation. Run migrations, back up the database, build the frontend, and test each workflow against a real MySQL instance before deployment.
 
 ## Run locally
 1. Configure `backend/.env` using `backend/.env.example`, including the exact existing database name and credentials.

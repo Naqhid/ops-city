@@ -47,15 +47,21 @@ function useSave(resource: string, close: () => void, reload: () => void) {
   return { saving, error, run }
 }
 async function confirmDelete(resource: string, id: number, what: string, setError: (m: string) => void, reload: () => void) {
-  if (!window.confirm(`Delete ${what}? This cannot be undone.`)) return
+  const consequence = resource === 'organizations'
+    ? 'The organization and its remaining history will be permanently removed. This is allowed only when it has no dependent records.'
+    : resource === 'roles'
+      ? 'The role will be permanently removed. Reassign every user first; audit history will remain.'
+      : 'This record will be permanently removed. Related records may prevent deletion.'
+  if (!window.confirm(`Permanently delete ${what}? ${consequence}`)) return
   void master.remove(resource, id).then(reload).catch(e => setError(e instanceof Error ? e.message : 'Could not delete'))
 }
 
 /* ---------------- Organizations ---------------- */
-export function OrganizationsPage({ currentUser, onViewProfile }: { currentUser: AuthUser | null; onViewProfile?: (id: number) => void }) {
+export function OrganizationsPage({ currentUser, onViewProfile, editRequested, onEditRequestHandled }: { currentUser: AuthUser | null; onViewProfile?: (id: number) => void; editRequested?: Partial<Org> | null; onEditRequestHandled?: () => void }) {
   const isAdmin = currentUser?.role === 'admin' || currentUser?.roles?.includes('admin') === true
   const { rows, error, setError, loading, reload } = useList<Org>('organizations')
   const [edit, setEdit] = useState<Partial<Org> | null>(null)
+  useEffect(() => { if (editRequested) { setEdit(editRequested); onEditRequestHandled?.() } }, [editRequested, onEditRequestHandled])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const save = useSave('organizations', () => setEdit(null), reload)
@@ -123,13 +129,17 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
   const [edit, setEdit] = useState<Partial<Role> | null>(null)
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([])
   const [roleError, setRoleError] = useState('')
+  const [roleNotice, setRoleNotice] = useState('')
   const [saving, setSaving] = useState(false)
   const [permissionLoading, setPermissionLoading] = useState(false)
   const [search, setSearch] = useState('')
+  const [assignedUsers, setAssignedUsers] = useState<{role: string; users: User[]; loading: boolean; error: string} | null>(null)
+  const [viewingRole, setViewingRole] = useState<{role: Role; permissions: string[]; loading: boolean; error: string} | null>(null)
   const visible = rows.filter(role => `${role.name} ${role.description ?? ''}`.toLowerCase().includes(search.toLowerCase()))
-  const openNew = () => { setEdit({ is_active: 1 }); setSelectedPermissions([]); setRoleError('') }
+  const openNew = () => { setEdit({ is_active: 1 }); setSelectedPermissions([]); setRoleError(''); setRoleNotice('') }
   const openEdit = async (role: Role, duplicate = false) => {
     setRoleError('')
+    setRoleNotice('')
     setPermissionLoading(true)
     try {
       const result = await apiRequest<{ data: string[] }>(`/master/roles/${role.id}/permissions`)
@@ -150,6 +160,7 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
         method: edit.id ? 'PUT' : 'POST',
         body: JSON.stringify({ name: edit.name, description: edit.description, is_active: edit.is_active, permissions: selectedPermissions }),
       })
+      setRoleNotice(`Role ${edit.name} saved successfully.`)
       setEdit(null)
       reload()
     } catch (e) { setRoleError(e instanceof Error ? e.message : 'Could not save role') }
@@ -164,14 +175,33 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
       ? current.filter(permission => !permissions.includes(permission))
       : [...new Set([...current, ...permissions])])
   }
+  const viewAssignedUsers = async (role: Role) => {
+    setAssignedUsers({role: role.name, users: [], loading: true, error: ''})
+    try {
+      const result = await apiRequest<{data: User[]}>('/master/users')
+      setAssignedUsers({role: role.name, users: result.data.filter(user => (user.roles ?? [user.role]).includes(role.name)), loading: false, error: ''})
+    } catch (e) {
+      setAssignedUsers({role: role.name, users: [], loading: false, error: e instanceof Error ? e.message : 'Could not load assigned users'})
+    }
+  }
+  const viewRole = async (role: Role) => {
+    setViewingRole({role, permissions: [], loading: true, error: ''})
+    try {
+      const result = await apiRequest<{data: string[]}>(`/master/roles/${role.id}/permissions`)
+      setViewingRole({role, permissions: result.data, loading: false, error: ''})
+    } catch (e) {
+      setViewingRole({role, permissions: [], loading: false, error: e instanceof Error ? e.message : 'Could not load role permissions'})
+    }
+  }
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
     <Head title="Manage Roles" addLabel="New Role" onAdd={isAdmin ? openNew : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
+    {roleNotice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{roleNotice}</div>}
     <div className="toolbar"><label className="search"><input aria-label="Search roles" placeholder="Search role name or identifier" value={search} onChange={e => setSearch(e.target.value)} /></label><button className="secondary-btn" onClick={reload}>Refresh</button></div>
-    <TableWrap><TableHead><Th>Role</Th><Th>Description</Th><Th>Assigned users</Th><Th>Permissions</Th><Th>Type</Th><Th>Status</Th>{isAdmin && <Th>Action</Th>}</TableHead>
+    <TableWrap><TableHead><Th>Role</Th><Th>Description</Th><Th>Assigned users</Th><Th>Permissions</Th><Th>Type</Th><Th>Status</Th><Th>Actions</Th></TableHead>
       <tbody>{visible.map(r => <tr key={r.id}><td>{r.name}</td><td>{r.description}</td><td>{r.assigned_users ?? 0}</td><td>{r.permission_count ?? 0}</td><td>{r.is_system ? 'System' : 'Custom'}</td><td>{r.is_active ? 'Active' : 'Archived'}</td>
-        {isAdmin && <td style={{ whiteSpace: 'nowrap' }}>{!r.is_system && <><button className="edit-btn" onClick={() => void openEdit(r)}><Pencil size={14} /> Edit</button> <button className="edit-btn" onClick={() => void openEdit(r, true)}>Duplicate</button> <button className="edit-btn" onClick={() => master.save('roles', r.id, { is_active: r.is_active ? 0 : 1 }).then(reload).catch(e => setError(e.message))}>{r.is_active ? 'Archive' : 'Restore'}</button> <button className="edit-btn" onClick={() => confirmDelete('roles', r.id, r.name, setError, reload)}><Trash2 size={14} /> Delete</button></>}</td>}</tr>)}
-        {!visible.length && <tr><td colSpan={isAdmin ? 7 : 6}>{loading ? 'Loadingâ€¦' : 'No roles found.'}</td></tr>}</tbody></TableWrap>
+        <td style={{ whiteSpace: "nowrap" }}><button className="edit-btn" onClick={() => void viewRole(r)}>View</button>{isAdmin && <><button className="edit-btn" onClick={() => void viewAssignedUsers(r)}>View assigned users</button>{!r.is_system && <><button className="edit-btn" onClick={() => void openEdit(r)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={() => void openEdit(r, true)}>Duplicate</button><button className="edit-btn" onClick={() => master.save("roles", r.id, { is_active: r.is_active ? 0 : 1 }).then(reload).catch(e => setError(e.message))}>{r.is_active ? "Archive" : "Restore"}</button>{Number(r.assigned_users ?? 0) === 0 && <button className="edit-btn" onClick={() => confirmDelete("roles", r.id, r.name, setError, reload)}><Trash2 size={14}/> Delete permanently</button>}</>}</>}</td></tr>)}
+        {!visible.length && <tr><td colSpan={7}>{loading ? 'Loadingâ€¦' : 'No roles found.'}</td></tr>}</tbody></TableWrap>
   </section>
     {edit && <Modal title={edit.id ? 'Edit Role' : 'New Role'} onClose={() => setEdit(null)} saving={saving || permissionLoading} error={roleError} onSave={saveRole}>
       <Input label="Role name (lowercase, underscores)" required value={edit.name} onChange={setRoleField('name')} /><Input label="Description" value={edit.description} onChange={setRoleField('description')} />
@@ -183,6 +213,8 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 8 }}>{permissions.map(permission => <label key={permission} style={{ fontSize: 13 }}><input type="checkbox" checked={selectedPermissions.includes(permission)} onChange={() => togglePermission(permission)} /> {permission.split('.')[1].replaceAll('_', ' ')}</label>)}</div>
       </fieldset>)}
     </Modal>}
+    {viewingRole && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setViewingRole(null) }}><div className="modal" role="dialog" aria-modal="true" aria-label={`Role details: ${viewingRole.role.name}`}><div className="modal-head"><h2>{viewingRole.role.name}</h2><button onClick={() => setViewingRole(null)} aria-label="Close"><X size={20}/></button></div><div className="modal-body">{viewingRole.error && <p role="alert">{viewingRole.error}</p>}{viewingRole.loading ? <p>Loading role permissions…</p> : <><p>{viewingRole.role.description || 'No description provided.'}</p><p>Status: <b>{viewingRole.role.is_active ? 'Active' : 'Archived'}</b> · Assigned users: <b>{viewingRole.role.assigned_users ?? 0}</b></p><h3>Permissions</h3>{viewingRole.permissions.length ? <ul>{viewingRole.permissions.map(permission => <li key={permission}>{permission}</li>)}</ul> : <p>No permissions assigned.</p>}</>}</div><div className="modal-foot"><button className="secondary-btn" onClick={() => setViewingRole(null)}>Close</button></div></div></div>}
+    {assignedUsers && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setAssignedUsers(null) }}><div className="modal" role="dialog" aria-modal="true" aria-label={`Users assigned to ${assignedUsers.role}`}><div className="modal-head"><h2>Users assigned to {assignedUsers.role}</h2><button onClick={() => setAssignedUsers(null)} aria-label="Close"><X size={20}/></button></div><div className="modal-body">{assignedUsers.loading ? <p>Loading users…</p> : assignedUsers.error ? <p role="alert">{assignedUsers.error}</p> : assignedUsers.users.length ? <TableWrap><TableHead><Th>Name</Th><Th>Email</Th><Th>Organization ID</Th><Th>Status</Th></TableHead><tbody>{assignedUsers.users.map(user => <tr key={user.id}><td>{user.display_name || user.username}</td><td>{user.email}</td><td>{user.organization_id ?? '—'}</td><td>{user.is_active ? 'Active' : 'Inactive'}</td></tr>)}</tbody></TableWrap> : <p>No users are assigned to this role.</p>}</div><div className="modal-foot"><button className="secondary-btn" onClick={() => setAssignedUsers(null)}>Close</button></div></div></div>}
   </div>
 }
 

@@ -31,8 +31,8 @@ export function BuildingCostPage() {
     setLoading(true); setError('')
     try {
       const [b, c] = await Promise.all([
-        apiGet<AnyRow[]>('/buildings?limit=100'),
-        apiGet<AnyRow[]>('/costs?limit=100')
+        apiGet<AnyRow[]>('buildings', { limit: 100 }),
+        apiGet<AnyRow[]>('costs', { limit: 100 })
       ])
       setBuildings(b || []); setCosts(c || [])
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to load building cost data.') }

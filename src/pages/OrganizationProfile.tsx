@@ -12,7 +12,7 @@ type Org = {
   SubscStatus?: string; ArchiveReason?: string; Comments?: string
 }
 type Building = { BuildingID: number; BuildingName: string; BLType?: number; Status?: number; Address1?: string }
-type User = { id: number; display_name: string | null; email: string; roles: string[]; is_active: number }
+type User = { id: number; display_name: string | null; email: string; roles: string[]; organization_id: number | null; is_active: number }
 type OrgDoc = { FileID: number; FileName: string; FileType: string; Title?: string; CreatedAt: string }
 type Activity = { ActivityID: number; Action: string; Changes: any; ActorEmail: string; CreatedAt: string }
 
@@ -47,9 +47,9 @@ function Field({ label, value, onChange, type = 'text', disabled, options }: {
 }
 
 export function OrganizationProfile({
-  orgId, currentUser, onBack, onEdit,
+  orgId, currentUser, onBack, onEdit, onCreateBuilding,
 }: {
-  orgId: number; currentUser: AuthUser | null; onBack: () => void; onEdit: (org: Org) => void
+  orgId: number; currentUser: AuthUser | null; onBack: () => void; onEdit: (org: Org) => void; onCreateBuilding?: (org: Org) => void
 }) {
   const [org, setOrg] = useState<Org | null>(null)
   const [buildings, setBuildings] = useState<Building[]>([])
@@ -89,7 +89,7 @@ export function OrganizationProfile({
 
   const loadBuildings = useCallback(async () => {
     try {
-      const res = await apiRequest<{ data: Building[] }>(`/buildings?organizationId=${orgId}&limit=200`)
+      const res = await apiRequest<{ data: Building[] }>(`/buildings?Organization_OrganizationID=${orgId}&limit=100`)
       setBuildings(res.data)
     } catch { /* ignore */ }
   }, [orgId])
@@ -98,10 +98,8 @@ export function OrganizationProfile({
     if (!hasPermission('users.view')) return
     try {
       const res = await apiRequest<{ data: User[] }>('/master/users')
-      setUsers(res.data.filter(u => {
-        // filter by org if not platform admin
-        return true // server already scopes
-      }))
+      // Platform administrators can see users across organizations, so scope this tab explicitly.
+      setUsers(res.data.filter(u => Number(u.organization_id) === orgId))
     } catch { /* ignore */ }
   }, [orgId])
 
@@ -115,7 +113,7 @@ export function OrganizationProfile({
   const loadActivity = useCallback(async () => {
     if (!hasPermission('organizations.history')) return
     try {
-      const res = await apiRequest<{ data: Activity[] }>(`/activity?entityType=organization&entityId=${orgId}&limit=50`)
+      const res = await apiRequest<{ data: Activity[] }>(`/activity?entityType=organizations&entityId=${orgId}&limit=100`)
       setActivity(res.data)
     } catch { /* ignore */ }
   }, [orgId])
@@ -129,7 +127,7 @@ export function OrganizationProfile({
     if (tab === 'users') void loadUsers()
     if (tab === 'documents') void loadDocs()
     if (tab === 'history') void loadActivity()
-  }, [tab])
+  }, [tab, loadUsers, loadDocs, loadActivity])
 
   const uploadDoc = async () => {
     if (!docFile) { setNotice('Choose a file first.'); return }
@@ -349,6 +347,7 @@ export function OrganizationProfile({
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 14, alignItems: 'center' }}>
               <span style={{ fontSize: 13, color: '#6b7280' }}>{buildings.length} building{buildings.length !== 1 ? 's' : ''}</span>
               <div style={{ display: 'flex', gap: 8 }}>
+                {isAdmin && onCreateBuilding && <button onClick={() => onCreateBuilding(org)} style={outlineBtn}><Plus size={13} /> Create building</button>}
                 <button onClick={() => void loadBuildings()} style={outlineBtn}><RefreshCw size={13} /> Refresh</button>
                 <button onClick={() => exportCsv(buildings, `org-${orgId}-buildings.csv`)} style={outlineBtn}><Download size={13} /> Export</button>
               </div>

@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {pool} from '../db.js';
 import {isPlatformAdmin, requireOrganization, requireWriteAccess} from '../middleware/auth.js';
-import {requirePermission} from '../permissions.js';
+import {appendActivity, requirePermission} from '../permissions.js';
 
 const router = Router();
 router.use(requireOrganization);
@@ -83,6 +83,7 @@ router.post('/', requirePermission('organizations.edit'), requireWriteAccess, up
       [orgId, title, original, ALLOWED[ext], req.file.size, `org-${orgId}/${stored}`, req.user.email]
     );
     const [rows] = await pool.query('SELECT FileID,OrganizationID,Title,FileName,MimeType,FileSize,CreatedBy,CreatedAt FROM OrgFile WHERE FileID = ?', [r.insertId]);
+    await appendActivity(pool, {organizationId: orgId, entityType: 'organizations', entityId: orgId, action: 'document_uploaded', changes: {fileId: r.insertId, fileName: original, title}, user: req.user});
     res.status(201).json({data: rows[0]});
   } catch (e) { await fs.unlink(path.join(dir, stored)).catch(() => {}); throw e; }
 } catch (e) { next(e); } });
@@ -107,6 +108,7 @@ router.delete('/:id', requirePermission('organizations.edit'), requireWriteAcces
   if (!rows.length) throw bad('File not found', 404);
   const f = rows[0];
   await pool.query('DELETE FROM OrgFile WHERE FileID = ?', [f.FileID]);
+  await appendActivity(pool, {organizationId: f.OrganizationID, entityType: 'organizations', entityId: f.OrganizationID, action: 'document_deleted', changes: {fileId: f.FileID, fileName: f.FileName, title: f.Title}, user: req.user});
   await fs.unlink(path.resolve(UPLOAD_DIR, f.StoragePath)).catch(() => {});
   res.json({success: true});
 } catch (e) { next(e); } });

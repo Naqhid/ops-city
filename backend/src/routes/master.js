@@ -132,7 +132,7 @@ const rolePermissions = value => {
   if (permissions.some(key => typeof key !== 'string' || !permissionCatalog.includes(key))) throw bad('One or more permissions are invalid');
   return permissions;
 };
-router.get('/roles/:id/permissions', requireRole('admin'), async (req, res, next) => { try {
+router.get('/roles/:id/permissions', requireRole('admin', 'org_admin'), requirePermission('roles.view'), async (req, res, next) => { try {
   const [rows] = await pool.query('SELECT id FROM app_roles WHERE id = ?', [req.params.id]);
   if (!rows.length) throw bad('Role not found', 404);
   const [assigned] = await pool.query('SELECT permission_key FROM app_role_permissions WHERE role_id = ? ORDER BY permission_key', [req.params.id]);

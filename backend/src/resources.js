@@ -14,6 +14,7 @@ export const resources = {
   "costs": ["Costing", "CostID", "OrganizationID"],
   "unit-pricing": ["UnitPricing", "ID", "OrganizationID"],
   "sources": ["Source", "SourceID", "OrganizationID"],
+  "banks": ["bank", "BankID", "OrganizationID"],
   "agreements": ["AgreementTemplate", "AgreementID", "OrganizationID"],
   "investments": ["InvestorRelation", "RelationID", "OrganizationID"],
   "unit-rents": ["UnitRent", "RentID", "OrganizationID"]

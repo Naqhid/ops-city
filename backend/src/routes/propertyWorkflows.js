@@ -385,6 +385,87 @@ router.delete('/schedules/:scheduleId', requireWriteAccess, async (req, res, nex
   res.json({success: true});
 } catch (e) { await conn.rollback().catch(() => {}); next(e); } finally { conn.release(); } });
 
+router.post('/schedules/:scheduleId/waive', requireWriteAccess, async (req, res, next) => { const conn = await pool.getConnection(); try {
+  const reason = String(req.body?.Reason ?? '').trim();
+  if (!reason) throw bad('A waiver reason is required');
+  await conn.beginTransaction();
+  const ownScope = scope(req);
+  const [rows] = await conn.query(
+    `SELECT * FROM LeaseSchedule WHERE ScheduleID = ?${ownScope.sql} LIMIT 1 FOR UPDATE`,
+    [req.params.scheduleId, ...ownScope.params]
+  );
+  if (!rows.length) throw bad('Schedule line not found', 404);
+  const line = rows[0];
+  if (Number(line.PaidAmount) > 0) throw bad('A schedule line with posted payments cannot be waived', 409);
+  if (Number(line.Balance) === 0) throw bad('Schedule line is already settled', 409);
+  const lease = await loadLease(req, line.LeaseID, conn, true);
+  const permissions = await permissionsForUser(req.user);
+  if (!hasPermission(permissions, `${entityAreas[lease.EntityType]}.close_out`) &&
+      !hasPermission(permissions, `${entityAreas[lease.EntityType]}.edit`)) {
+    throw bad('You do not have permission to waive this schedule line', 403);
+  }
+  await conn.query(
+    'UPDATE LeaseSchedule SET Status = ?, Balance = 0 WHERE ScheduleID = ?',
+    ['Waived', line.ScheduleID]
+  );
+  await appendActivity(conn, {
+    organizationId: line.OrganizationID,
+    entityType: `${lease.EntityType}-lease-schedule`,
+    entityId: line.ScheduleID,
+    action: 'line_waived',
+    changes: {before: line, reason, balanceWaived: Number(line.Balance)},
+    user: req.user,
+  });
+  await conn.commit();
+  const [updated] = await conn.query('SELECT * FROM LeaseSchedule WHERE ScheduleID = ?', [line.ScheduleID]);
+  res.json({data: updated[0]});
+} catch (e) { await conn.rollback().catch(() => {}); next(e); } finally { conn.release(); } });
+
+router.post('/schedules/:scheduleId/adjustments', requireWriteAccess, async (req, res, next) => { const conn = await pool.getConnection(); try {
+  const reason = String(req.body?.Reason ?? '').trim();
+  if (!reason) throw bad('An adjustment reason is required');
+  const delta = Number(req.body?.Amount);
+  if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta * 100 - Math.round(delta * 100)) > 1e-8) {
+    throw bad('Adjustment amount must be a non-zero amount with no more than two decimal places');
+  }
+  await conn.beginTransaction();
+  const ownScope = scope(req);
+  const [rows] = await conn.query(
+    `SELECT * FROM LeaseSchedule WHERE ScheduleID = ?${ownScope.sql} LIMIT 1 FOR UPDATE`,
+    [req.params.scheduleId, ...ownScope.params]
+  );
+  if (!rows.length) throw bad('Schedule line not found', 404);
+  const line = rows[0];
+  const lease = await loadLease(req, line.LeaseID, conn, true);
+  const permissions = await permissionsForUser(req.user);
+  if (!hasPermission(permissions, `${entityAreas[lease.EntityType]}.edit`)) {
+    throw bad('You do not have permission to adjust this schedule', 403);
+  }
+  const absolute = Number(Math.abs(delta).toFixed(2));
+  const status = delta > 0 ? 'Pending' : 'Credit';
+  const [result] = await conn.query(
+    `INSERT INTO LeaseSchedule
+     (OrganizationID,LeaseID,ParentScheduleID,ChargeType,Description,DueDate,Year,Month,
+      ExpectedAmount,PaidAmount,Balance,Currency,Status,IsAdjustment,AdjustmentReason,CreatedBy)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [line.OrganizationID, line.LeaseID, line.ScheduleID, delta > 0 ? 'Adjustment - Debit' : 'Adjustment - Credit',
+      String(req.body?.Description ?? reason).trim().slice(0, 500),
+      String(line.DueDate).slice(0, 10), line.Year, line.Month, absolute, 0,
+      delta > 0 ? absolute : 0, line.Currency, status, 1, reason.slice(0, 500), req.user.email]
+  );
+  await appendActivity(conn, {
+    organizationId: line.OrganizationID,
+    entityType: `${lease.EntityType}-lease-schedule`,
+    entityId: line.ScheduleID,
+    action: 'adjustment_created',
+    changes: {adjustmentScheduleId: result.insertId, amount: delta, reason},
+    user: req.user,
+  });
+  await conn.commit();
+  const [adjustment] = await conn.query('SELECT * FROM LeaseSchedule WHERE ScheduleID = ?', [result.insertId]);
+  res.status(201).json({data: adjustment[0]});
+} catch (e) { await conn.rollback().catch(() => {}); next(e); } finally { conn.release(); } });
+
 router.post('/leases/:leaseId/schedules/generate', requireWriteAccess, async (req, res, next) => { try {
   const lease = await loadLease(req, req.params.leaseId);
   const permissions = await permissionsForUser(req.user);
@@ -980,6 +1061,81 @@ router.post('/expenses', requireWriteAccess, requireAccess('expenses', 'create')
   } catch (e) { await conn.rollback(); throw e; }
   finally { conn.release(); }
 } catch (e) { next(e); } });
+
+router.put('/expenses/:expenseId', requireWriteAccess, requireAccess('expenses', 'edit'), async (req, res, next) => { const conn = await pool.getConnection(); try {
+  await conn.beginTransaction();
+  const ownScope = scope(req);
+  const [rows] = await conn.query(
+    `SELECT * FROM PropertyExpense WHERE ExpenseID = ?${ownScope.sql} LIMIT 1 FOR UPDATE`,
+    [req.params.expenseId, ...ownScope.params]
+  );
+  if (!rows.length) throw bad('Expense not found', 404);
+  const expense = rows[0];
+  if (Number(expense.PaidAmount) > 0) throw bad('A posted expense cannot be edited silently; create an adjustment instead', 409);
+  const expenseDate = req.body?.ExpenseDate ? dateValue(req.body.ExpenseDate, 'Expense date') : String(expense.ExpenseDate).slice(0, 10);
+  const amount = req.body?.Amount === undefined ? Number(expense.Amount) : amountValue(req.body.Amount, 'Expense amount', {allowZero: false});
+  const currency = String(req.body?.Currency ?? expense.Currency).trim().toUpperCase();
+  if (!/^[A-Z]{3,10}$/.test(currency)) throw bad('A valid currency code is required');
+  const type = String(req.body?.ExpenseType ?? expense.ExpenseType).trim();
+  const description = String(req.body?.Description ?? expense.Description).trim();
+  if (!type || !description) throw bad('Expense type and description are required');
+  await conn.query(
+    `UPDATE PropertyExpense SET ExpenseType = ?, Description = ?, ExpenseDate = ?, Amount = ?, Balance = ?,
+     Currency = ?, Reference = ?, Comments = ?, UpdatedBy = ? WHERE ExpenseID = ?`,
+    [type.slice(0, 80), description.slice(0, 500), expenseDate, amount, amount, currency,
+      req.body?.Reference ?? expense.Reference, req.body?.Comments ?? expense.Comments, req.user.email, expense.ExpenseID]
+  );
+  const [updated] = await conn.query('SELECT * FROM PropertyExpense WHERE ExpenseID = ?', [expense.ExpenseID]);
+  await appendActivity(conn, {organizationId: expense.OrganizationID, entityType: 'expenses', entityId: expense.ExpenseID, action: 'update', changes: {before: expense, after: updated[0]}, user: req.user});
+  await conn.commit();
+  res.json({data: updated[0]});
+} catch (e) { await conn.rollback().catch(() => {}); next(e); } finally { conn.release(); } });
+
+router.post('/expenses/:expenseId/adjustments', requireWriteAccess, requireAccess('expenses', 'edit'), async (req, res, next) => { const conn = await pool.getConnection(); try {
+  const reason = String(req.body?.Reason ?? '').trim();
+  if (!reason) throw bad('An adjustment reason is required');
+  const delta = Number(req.body?.Amount);
+  if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta * 100 - Math.round(delta * 100)) > 1e-8) {
+    throw bad('Adjustment amount must be a non-zero amount with no more than two decimal places');
+  }
+  await conn.beginTransaction();
+  const ownScope = scope(req);
+  const [rows] = await conn.query(
+    `SELECT * FROM PropertyExpense WHERE ExpenseID = ?${ownScope.sql} LIMIT 1 FOR UPDATE`,
+    [req.params.expenseId, ...ownScope.params]
+  );
+  if (!rows.length) throw bad('Expense not found', 404);
+  const expense = rows[0];
+  const amount = Number((Number(expense.Amount) + delta).toFixed(2));
+  const balance = Number((Number(expense.Balance) + delta).toFixed(2));
+  if (amount < Number(expense.PaidAmount) || balance < 0) {
+    throw bad('Credit adjustment cannot reduce an expense below its paid amount');
+  }
+  await conn.query(
+    `UPDATE PropertyExpense SET Amount = ?, Balance = ?, Status = ?, UpdatedBy = ? WHERE ExpenseID = ?`,
+    [amount, balance, balance === 0 ? 'Paid' : Number(expense.PaidAmount) > 0 ? 'Partially Paid' : 'Pending', req.user.email, expense.ExpenseID]
+  );
+  const [updated] = await conn.query('SELECT * FROM PropertyExpense WHERE ExpenseID = ?', [expense.ExpenseID]);
+  await appendActivity(conn, {organizationId: expense.OrganizationID, entityType: 'expenses', entityId: expense.ExpenseID, action: 'adjustment_created', changes: {before: expense, after: updated[0], delta, reason}, user: req.user});
+  await conn.commit();
+  res.status(201).json({data: updated[0]});
+} catch (e) { await conn.rollback().catch(() => {}); next(e); } finally { conn.release(); } });
+
+router.delete('/expenses/:expenseId', requireWriteAccess, requireAccess('expenses', 'delete'), async (req, res, next) => { const conn = await pool.getConnection(); try {
+  await conn.beginTransaction();
+  const ownScope = scope(req);
+  const [rows] = await conn.query(
+    `SELECT * FROM PropertyExpense WHERE ExpenseID = ?${ownScope.sql} LIMIT 1 FOR UPDATE`,
+    [req.params.expenseId, ...ownScope.params]
+  );
+  if (!rows.length) throw bad('Expense not found', 404);
+  const expense = rows[0];
+  if (Number(expense.PaidAmount) > 0) throw bad('Posted expenses cannot be deleted', 409);
+  await appendActivity(conn, {organizationId: expense.OrganizationID, entityType: 'expenses', entityId: expense.ExpenseID, action: 'delete', changes: {before: expense}, user: req.user});
+  await conn.query('DELETE FROM PropertyExpense WHERE ExpenseID = ?', [expense.ExpenseID]);
+  await conn.commit();
+  res.json({success: true});
+} catch (e) { await conn.rollback().catch(() => {}); next(e); } finally { conn.release(); } });
 
 router.post('/expenses/:expenseId/payments', requireWriteAccess, requireAccess('expenses', 'payment'), async (req, res, next) => { const conn = await pool.getConnection(); try {
   const amount = amountValue(req.body?.Amount, 'Payment amount', {allowZero: false});

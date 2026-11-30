@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {pool} from '../db.js';
 import {isPlatformAdmin, requireOrganization, requireWriteAccess} from '../middleware/auth.js';
-import {requirePermission} from '../permissions.js';
+import {appendActivity, requirePermission} from '../permissions.js';
 
 // Building images/documents and safe floor removal. Everything is scoped to the caller's organization.
 const router = Router();
@@ -59,6 +59,7 @@ router.post('/building-files', requirePermission('buildings.documents'), require
     const [r] = await pool.query('INSERT INTO BuildingFile (OrganizationID,BuildingID,Kind,DocType,Title,FileName,MimeType,FileSize,StoragePath,CreatedBy,UpdatedBy) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       [b.org, b.BuildingID, kind, String(req.body.docType || '').slice(0, 60) || null, String(req.body.title || '').slice(0, 200) || null, original, allowed[ext], req.file.size, `${b.org ?? 'none'}/${stored}`, req.user.email, req.user.email]);
     const [rows] = await pool.query(`SELECT ${COLS} FROM BuildingFile WHERE FileID = ?`, [r.insertId]);
+    await appendActivity(pool, {organizationId: b.org, entityType: 'buildings', entityId: b.BuildingID, action: 'document_uploaded', changes: {fileId: r.insertId, fileName: original, title: String(req.body.title || '').slice(0, 200) || null, docType: String(req.body.docType || '').slice(0, 60) || null}, user: req.user});
     res.status(201).json({data: rows[0]});
   } catch (e) { await fs.unlink(path.join(dir, stored)).catch(() => {}); throw e; }
 } catch (e) { next(e); } });
@@ -76,6 +77,7 @@ router.get('/building-files/:id/download', async (req, res, next) => { try {
 router.delete('/building-files/:id', requirePermission('buildings.documents'), requireWriteAccess, async (req, res, next) => { try {
   const f = await loadFile(req, req.params.id);
   await pool.query('DELETE FROM BuildingFile WHERE FileID = ?', [f.FileID]);
+  await appendActivity(pool, {organizationId: f.OrganizationID, entityType: 'buildings', entityId: f.BuildingID, action: 'document_deleted', changes: {fileId: f.FileID, fileName: f.FileName, title: f.Title, docType: f.DocType}, user: req.user});
   await fs.unlink(path.resolve(UPLOAD_DIR, f.StoragePath)).catch(() => {});
   res.json({success: true});
 } catch (e) { next(e); } });

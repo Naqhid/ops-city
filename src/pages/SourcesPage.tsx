@@ -3,15 +3,15 @@ import { listResource, createResource, updateResource } from '../lib/api'
 import { Check, Pencil, Plus, X } from 'lucide-react'
 import { PageHeader, TableWrap, TableHead, Th, Field } from '../shared'
 
-type SourceRow = { code: string; description: string; status: string; date: string }
+type SourceRow = { id?: number; code: string; description: string; status: string; date: string }
 
 function SourceSection({ title, prefix, onEdit }: { title: string; prefix: 'CR' | 'DR'; onEdit: (row: SourceRow) => void }) {
   const [rows, setRows] = useState<SourceRow[]>([])
   const [apiMessage, setApiMessage] = useState('')
-  useEffect(() => { let live = true; listResource('sources').then(data => { if(!live || !data.length) return; setRows(data.map((r:any,i:number)=>({code:String(r.SourceCode ?? r.ItemCode ?? r.SourceID ?? `${prefix}${String(i+1).padStart(6,'0')}`),description:String(r.Description ?? r.SourceName ?? r.Name ?? ''),status:String(r.Status ?? 'Active'),date:String(r.CreatedDate ?? r.Date ?? '')}))); }).catch((e:any)=>{if(live)setApiMessage(`Sources API: ${e.message}`)}); return ()=>{live=false}; }, [prefix])
+  useEffect(() => { let live = true; listResource('sources').then(data => { if(!live) return; setRows(data.map((r:any,i:number)=>({id:r.SourceID ? Number(r.SourceID) : undefined,code:String(r.SourceCode ?? r.ItemCode ?? r.SourceID ?? `${prefix}${String(i+1).padStart(6,'0')}`),description:String(r.Description ?? r.SourceName ?? r.Name ?? ''),status:String(r.Status ?? 'Active'),date:String(r.CreatedDate ?? r.Date ?? '')}))); }).catch((e:any)=>{if(live)setApiMessage(`Sources API: ${e.message}`)}); return ()=>{live=false}; }, [prefix])
   const [description, setDescription] = useState('')
   const [newStatus, setNewStatus] = useState('Active')
-  const updateStatus = async (code: string, status: string) => { const row=rows.find(r=>r.code===code); setRows(current => current.map(row => row.code === code ? { ...row, status } : row)); try { await updateResource('sources', code.replace(/^[A-Z]+/, ''), { Status: status }); } catch(e:any) { setApiMessage(`Could not save source status: ${e.message}`); } }
+  const updateStatus = async (code: string, status: string) => { const row=rows.find(r=>r.code===code); setRows(current => current.map(row => row.code === code ? { ...row, status } : row)); try { if (!row?.id) throw new Error('Database ID missing'); await updateResource('sources', row.id, { Status: status }); } catch(e:any) { setApiMessage(`Could not save source status: ${e.message}`); } }
   const addRow = () => {
     const value = description.trim()
     if (!value) return
@@ -56,7 +56,7 @@ export function SourcesPage({ onEdit, onAdd }: { onEdit: (r: any) => void; onAdd
   </div>
 }
 
-export function SourceModal({ value, onClose, onSave }: { value: any; onClose: () => void; onSave: () => void }) {
+export function SourceModal({ value, onClose, onSave }: { value: any; onClose: () => void; onSave: (description: string) => void }) {
   const [description, setDescription] = useState(value?.description || '')
 
   return (
@@ -101,7 +101,7 @@ export function SourceModal({ value, onClose, onSave }: { value: any; onClose: (
           <p style={{ margin: 0, color: '#7a8799', fontSize: 12 }}>Update the description, then select Save.</p>
         </div>
         <div className="modal-foot" style={{ padding: '14px 24px', gap: 10 }}>
-          <button type="button" className="primary-btn" onClick={onSave} disabled={!description.trim()}>
+          <button type="button" className="primary-btn" onClick={() => onSave(description.trim())} disabled={!description.trim()}>
             <Check size={16} /> Save
           </button>
           <button type="button" className="secondary-btn" onClick={onClose}>Close</button>

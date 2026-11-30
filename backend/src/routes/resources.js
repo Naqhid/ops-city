@@ -178,6 +178,37 @@ async function validateWrite(req, name, data, id) {
   }
 }
 async function beforeDelete(req, name, id, conn) {
+  if (name === 'tenants') {
+    const scope = orgScope(req, 'OrganizationID');
+    const [own] = await conn.query(`SELECT Status FROM Tenant WHERE TenantID = ?${scope.sql} LIMIT 1`, [id, ...scope.params]);
+    if (!own.length) return;
+    if (!INACTIVE_TENANT.includes(String(own[0].Status))) {
+      throw conflict('Archive or close out an active tenant instead of deleting it');
+    }
+    const [history] = await conn.query(
+      `SELECT COUNT(*) n FROM (
+         SELECT RentalID id FROM TenantRental WHERE TenantID = ?
+         UNION ALL SELECT LeaseID id FROM PropertyLease WHERE TenantID = ?
+       ) history`,
+      [id, id]
+    );
+    if (Number(history[0].n) > 0) throw conflict('Tenant cannot be permanently deleted because lease or payment history exists');
+  }
+  if (name === 'buildings') {
+    const scope = orgScope(req, 'Organization_OrganizationID');
+    const [own] = await conn.query(`SELECT 1 FROM Building WHERE BuildingID = ?${scope.sql} LIMIT 1`, [id, ...scope.params]);
+    if (!own.length) return;
+    const [history] = await conn.query(
+      `SELECT COUNT(*) n FROM (
+         SELECT FloorID id FROM Floor WHERE Building_BuildingID = ?
+         UNION ALL SELECT LeaseID id FROM PropertyLease WHERE BuildingID = ?
+         UNION ALL SELECT ExpenseID id FROM PropertyExpense WHERE BuildingID = ?
+         UNION ALL SELECT FileID id FROM BuildingFile WHERE BuildingID = ?
+       ) history`,
+      [id, id, id, id]
+    );
+    if (Number(history[0].n) > 0) throw conflict('Archive the building instead of deleting it; dependent floors, leases, expenses or documents exist');
+  }
   if (name === 'floors') {
     const usage = await floorUsage(req, id);
     if (!usage) return;

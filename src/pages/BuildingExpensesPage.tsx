@@ -154,20 +154,20 @@ export function BuildingExpensesPage(props: { query?: string; setQuery?: (v: str
     if (!editingExpense) return
     setError('')
     try {
-      // No PUT /workflows/expenses/:id endpoint on backend, so we post an adjustment to record the change
-      // as a correction line (this is the safe audit-safe approach for posted records)
-      await apiRequest(`/workflows/expenses/${editingExpense.id}/payments`, {
-        method: 'POST',
+      await apiRequest(`/workflows/expenses/${editingExpense.id}`, {
+        method: 'PUT',
         body: JSON.stringify({
-          Amount: 0.01,
-          PaymentDate: editDraft.date,
-          PaymentMethod: 'Adjustment',
-          Reference: `Edit: ${editDraft.description}`,
-          Comments: `Edited description to: ${editDraft.description}`,
+          ExpenseType: editDraft.type,
+          Description: editDraft.description,
+          ExpenseDate: editDraft.date,
+          Amount: Number(editDraft.amount),
+          Currency: editDraft.currency,
+          Reference: editDraft.reference || null,
+          Comments: editDraft.comments || null,
         })
       })
       setEditingExpense(null)
-      setMessage('Expense note updated (adjustment recorded).')
+      setMessage('Expense updated.')
       await load()
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save edit') }
   }
@@ -201,14 +201,12 @@ export function BuildingExpensesPage(props: { query?: string; setQuery?: (v: str
     if (!adjusting) return
     setError('')
     try {
-      await apiRequest(`/workflows/expenses/${adjusting.id}/payments`, {
+      await apiRequest(`/workflows/expenses/${adjusting.id}/adjustments`, {
         method: 'POST',
         body: JSON.stringify({
           Amount: Number(adjForm.amount),
-          PaymentDate: new Date().toISOString().slice(0, 10),
-          PaymentMethod: 'Adjustment',
-          Reference: adjForm.reason,
-          Comments: adjForm.description,
+          Reason: adjForm.reason,
+          Description: adjForm.description,
         })
       })
       setAdjusting(null)
@@ -216,6 +214,18 @@ export function BuildingExpensesPage(props: { query?: string; setQuery?: (v: str
       setMessage('Adjustment recorded.')
       await load()
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not record adjustment') }
+  }
+
+  const deleteExpense = async (row: ExpenseRow) => {
+    if (!window.confirm(`Delete expense #${row.id}? This permanently removes the unpaid expense.`)) return
+    setError('')
+    try {
+      await apiRequest(`/workflows/expenses/${row.id}`, { method: 'DELETE' })
+      setMessage('Expense deleted.')
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not delete expense')
+    }
   }
 
   // ── Attachments ──────────────────────────────────────────────────────────────
@@ -442,6 +452,16 @@ export function BuildingExpensesPage(props: { query?: string; setQuery?: (v: str
                               className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-100"
                             >
                               <Pencil size={12} /> Edit
+                            </button>
+                          )}
+                          {Number(row.payingAmount) === 0 && row.isWorkflowExpense && (
+                            <button
+                              type="button"
+                              title="Delete unpaid expense"
+                              onClick={() => void deleteExpense(row)}
+                              className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                            >
+                              <Trash2 size={12} /> Delete
                             </button>
                           )}
                           {row.isWorkflowExpense && (

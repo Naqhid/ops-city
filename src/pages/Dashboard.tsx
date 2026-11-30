@@ -4,10 +4,22 @@ import { Page } from '../types'
 import { listResource, apiRequest } from '../lib/api'
 import { PageHeader, Toolbar, TableWrap, TableHead, Th, Pagination, Status } from '../shared'
 
-export function Dashboard({ onNavigate }: { onNavigate: (p: Page) => void }) {
+export function Dashboard({ onNavigate, userName }: { onNavigate: (p: Page) => void; userName?: string }) {
   const [summary,setSummary]=useState<any>({buildings:0,investors:0,tenants:0,totalRent:0});
   const [unitCount,setUnitCount]=useState(0); const [availableCount,setAvailableCount]=useState(0); const [dashboardError,setDashboardError]=useState('');
-  useEffect(()=>{let active=true;(async()=>{try{const [summaryResult,units]=await Promise.all([apiRequest<any>('/dashboard/summary'),listResource('units')]);if(!active)return;setSummary(summaryResult.data||summaryResult);setUnitCount(units.length);setAvailableCount(Math.max(0,units.length-(Number((summaryResult.data||summaryResult).tenants)||0)))}catch(e:any){if(active)setDashboardError(`Dashboard API unavailable: ${e.message}`)}})();return()=>{active=false}},[]);
+  const [activityRows,setActivityRows]=useState<any[]>([]);
+  useEffect(()=>{let active=true;(async()=>{try{
+    const [summaryResult,units,activity]=await Promise.all([
+      apiRequest<any>('/dashboard/summary'),
+      listResource('units'),
+      apiRequest<{data:any[]}>('/activity?entityType=buildings&limit=8').catch(()=>({data:[]}))
+    ]);
+    if(!active)return;
+    setSummary(summaryResult.data||summaryResult);
+    setUnitCount(units.length);
+    setAvailableCount(Math.max(0,units.length-(Number((summaryResult.data||summaryResult).tenants)||0)));
+    setActivityRows(activity.data||[]);
+  }catch(e:any){if(active)setDashboardError(`Dashboard API unavailable: ${e.message}`)}})();return()=>{active=false}},[]);
   const occupancy=unitCount?Math.round(((unitCount-availableCount)/unitCount)*100):0;
   const money=(value:number)=>`QAR ${Number(value||0).toLocaleString('en-US',{maximumFractionDigits:2})}`;
   const cards = [
@@ -21,7 +33,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (p: Page) => void }) {
     <div className="hero-row">
       <div>
         <div className="eyebrow"><Sparkles size={14}/> PORTFOLIO OVERVIEW</div>
-        <h1>Good afternoon, Athauallah</h1>
+        <h1>Good afternoon, {userName || 'User'}</h1>
         <p>Monitor your property portfolio, tenants and financial activity from one place.</p>
       </div>
       <button className="primary-btn" onClick={() => onNavigate('buildings')}><Plus size={17}/> Add building</button>
@@ -92,9 +104,13 @@ export function Dashboard({ onNavigate }: { onNavigate: (p: Page) => void }) {
         <button className="ghost-btn">View all</button>
       </div>
       <div className="activity-list">
-        <ActivityItem icon={<Building2/>} title="South End building updated" text="Building details were updated" time="12 min ago"/>
-        <ActivityItem icon={<FileText/>} title="Building Agreement template edited" text="Agreement draft was saved" time="48 min ago"/>
-        <ActivityItem icon={<CircleDollarSign/>} title="Rent source added" text="Rent from Tenant · QAR 6,150" time="2 hrs ago"/>
+        {activityRows.length ? activityRows.slice(0,5).map((row:any)=><ActivityItem
+          key={row.ActivityID}
+          icon={<Building2/>}
+          title={`${String(row.Action||'update').replaceAll('_',' ')} — ${String(row.EntityType||'record')}`}
+          text={row.ActorEmail ? `Changed by ${row.ActorEmail}` : 'Property record changed'}
+          time={row.CreatedAt ? new Date(row.CreatedAt).toLocaleString() : 'Recently'}
+        />) : <ActivityItem icon={<Building2/>} title="No recent activity" text="Property changes will appear here." time=""/>}
       </div>
     </div>
   </div>
