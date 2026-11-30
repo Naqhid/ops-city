@@ -680,6 +680,20 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
       notify("Tenant document removed.");
     } catch (e) { notify(`Could not remove tenant document: ${e instanceof Error ? e.message : "request failed"}`); }
   };
+  const replaceAttachment = async (document: TenantDocument) => {
+    const input=window.document.createElement("input");
+    input.type="file";
+    input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{const body=new FormData();body.append("file",file);const result=await apiUpload<{data:Record<string,any>}>(`/tenant-files/${document.id}/replace`,body);const row=result.data;setAttachments(prev=>prev.map(item=>item.id===document.id?{...item,name:String(row.Name||file.name),title:String(row.Title||item.title),updatedDate:dateForInput(row.UpdatedDate)}:item));notify("Tenant document replacement saved as a new version.")}catch(e){notify(`Could not replace tenant document: ${e instanceof Error?e.message:"request failed"}`)}};input.click();
+  };
+  const editAttachmentMetadata=async(document:TenantDocument)=>{
+    const title=window.prompt("Document title",document.title||document.name)?.trim();
+    if(title===undefined)return;
+    const description=window.prompt("Document description","")?.trim()||null;
+    const effectiveDate=window.prompt("Effective date (YYYY-MM-DD)","");
+    const expiryDate=window.prompt("Expiry date (YYYY-MM-DD)","");
+    if((effectiveDate&&!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate))||(expiryDate&&!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate))){notify("Document dates must use YYYY-MM-DD.");return}
+    try{await apiRequest(`/tenant-files/${document.id}`,{method:"PUT",body:JSON.stringify({Title:title||document.name,Description:description,EffectiveDate:effectiveDate||null,ExpiryDate:expiryDate||null,VisibilityLevel:"Organization"})});setAttachments(prev=>prev.map(item=>item.id===document.id?{...item,title:title||document.name}:item));notify("Tenant document metadata updated.");}catch(e){notify(`Could not update tenant document: ${e instanceof Error?e.message:"request failed"}`)}
+  };
   const downloadAttachment = async (document: TenantDocument) => {
     try {
       const blob = await apiBlob(`/tenant-files/${document.id}/download`);
@@ -843,7 +857,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
               </label>
             </div>
             <div className="mt-5"><SimpleTable headers={["Attachment", "Title", "Type", "Uploaded", "Actions"]}>
-              {attachments.map(document => <tr key={document.id}><td className="px-4 py-3">{document.name}</td><td className="px-4 py-3">{document.title}</td><td className="px-4 py-3">{document.type}</td><td className="px-4 py-3">{document.updatedDate || "â€”"}</td><td className="px-4 py-3"><div className="flex gap-2"><Button tone="light" onClick={() => void previewAttachment(document)}>Preview</Button><Button tone="light" onClick={() => void downloadAttachment(document)}>Download</Button><Button tone="danger" onClick={() => void removeAttachment(document.id)}>Remove</Button></div></td></tr>)}
+              {attachments.map(document => <tr key={document.id}><td className="px-4 py-3">{document.name}</td><td className="px-4 py-3">{document.title}</td><td className="px-4 py-3">{document.type}</td><td className="px-4 py-3">{document.updatedDate || "â€”"}</td><td className="px-4 py-3"><div className="flex flex-wrap gap-2"><Button tone="light" onClick={() => void previewAttachment(document)}>Preview</Button><Button tone="light" onClick={() => void downloadAttachment(document)}>Download</Button><Button tone="light" onClick={() => void replaceAttachment(document)}>Replace</Button><Button tone="light" onClick={() => void editAttachmentMetadata(document)}>Edit</Button><Button tone="danger" onClick={() => void removeAttachment(document.id)}>Archive</Button></div></td></tr>)}
             </SimpleTable>{attachments.length === 0 && <p className="px-3 py-3 text-sm text-slate-500">No documents attached.</p>}</div>
           </Section>
           <div className="flex justify-end"><Button onClick={saveAll}>Save changes</Button></div>

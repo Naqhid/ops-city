@@ -31,9 +31,9 @@ router.get('/', requirePermission('tenants.view'), async (req, res, next) => { t
   const tenant = await loadTenant(req, req.query.tenantId);
   const tenantScope = scope(req);
   const [rows] = await pool.query(
-    `SELECT a.ID,a.Name,a.ContentType,a.TypeID,a.Title,a.UpdatedDate
+    `    SELECT a.ID,a.Name,a.ContentType,a.TypeID,a.Title,a.Description,a.EffectiveDate,a.ExpiryDate,a.VisibilityLevel,a.Version,a.PreviousAttachmentID,a.UpdatedDate
      FROM TenantAttachment a JOIN Tenant t ON t.TenantID = a.TenantID
-     WHERE a.TenantID = ?${tenantScope.sql} ORDER BY a.ID DESC`,
+    WHERE a.TenantID = ? AND COALESCE(a.IsArchived,0)=0${tenantScope.sql} ORDER BY a.ID DESC`,
     [tenant.TenantID, ...tenantScope.params]
   );
   res.json({data: rows});
@@ -47,13 +47,25 @@ router.post('/', requirePermission('tenants.documents'), requireWriteAccess, upl
   if (!typeId) throw bad('A valid document type is required');
   const name = path.basename(req.file.originalname.replace(/\\/g, '/')).slice(0, 255);
   const title = String(req.body.title || name).trim().slice(0, 150);
+  const description = String(req.body.description || '').trim().slice(0,1000) || null;
+  const dateValue = value => {
+    if (!value) return null;
+    const text=String(value).slice(0,10);
+    const date=new Date(`${text}T00:00:00Z`);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(text)||Number.isNaN(date.getTime())||date.toISOString().slice(0,10)!==text) throw bad('Document dates must use YYYY-MM-DD format');
+    return text;
+  };
+  const effectiveDate=dateValue(req.body.effectiveDate);
+  const expiryDate=dateValue(req.body.expiryDate);
+  const visibilityLevel=['Organization','Staff only'].includes(String(req.body.visibilityLevel))?String(req.body.visibilityLevel):'Organization';
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
     const [result] = await conn.query(
-      `INSERT INTO TenantAttachment (Name,TenantID,ContentType,Data,TypeID,Title,UpdatedDate)
-       VALUES (?,?,?,?,?,?,NOW())`,
-      [name, tenant.TenantID, req.file.mimetype, req.file.buffer, typeId, title]
+      `INSERT INTO TenantAttachment
+       (Name,TenantID,ContentType,Data,TypeID,Title,Description,EffectiveDate,ExpiryDate,VisibilityLevel,Version,UpdatedDate)
+       VALUES (?,?,?,?,?,?,?,?,?,?,1,NOW())`,
+      [name, tenant.TenantID, req.file.mimetype, req.file.buffer, typeId, title, description, effectiveDate, expiryDate, visibilityLevel]
     );
     const [rows] = await conn.query(
       'SELECT ID,Name,ContentType,TypeID,Title,UpdatedDate FROM TenantAttachment WHERE ID = ?',
@@ -87,6 +99,58 @@ router.get('/:id/download', requirePermission('tenants.view'), async (req, res, 
   res.send(rows[0].Data);
 } catch (e) { next(e); } });
 
+router.post('/:id/replace', requirePermission('tenants.documents'), requireWriteAccess, upload.single('file'), async (req, res, next) => { try {
+  if (!req.file || !req.file.buffer.length) throw bad('A non-empty replacement file is required');
+  if (!allowedTypes.has(req.file.mimetype)) throw bad('File type is not allowed');
+  const tenantScope = scope(req);
+  const [rows] = await pool.query(
+    `SELECT a.* FROM TenantAttachment a JOIN Tenant t ON t.TenantID=a.TenantID
+     WHERE a.ID=?${tenantScope.sql} LIMIT 1`,
+    [req.params.id,...tenantScope.params]
+  );
+  if (!rows.length) throw bad('Document not found',404);
+  const previous=rows[0];
+  const name=path.basename(req.file.originalname.replace(/\\/g,'/')).slice(0,255);
+  const conn=await pool.getConnection();
+  try{
+    await conn.beginTransaction();
+    const [result]=await conn.query(
+      `INSERT INTO TenantAttachment
+       (Name,TenantID,ContentType,Data,TypeID,Title,Description,EffectiveDate,ExpiryDate,VisibilityLevel,Version,PreviousAttachmentID,UpdatedDate)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?, ?,NOW())`,
+      [name,previous.TenantID,req.file.mimetype,req.file.buffer,previous.TypeID,previous.Title,previous.Description,previous.EffectiveDate,previous.ExpiryDate,previous.VisibilityLevel,Number(previous.Version||1)+1,previous.ID]
+    );
+    await appendActivity(conn,{organizationId:previous.OrganizationID,entityType:'tenants',entityId:previous.TenantID,action:'document_version_replaced',changes:{previousDocumentId:previous.ID,documentId:result.insertId,version:Number(previous.Version||1)+1,name},user:req.user});
+    await conn.commit();
+    const [created]=await pool.query('SELECT ID,Name,ContentType,TypeID,Title,Description,EffectiveDate,ExpiryDate,VisibilityLevel,Version,PreviousAttachmentID,UpdatedDate FROM TenantAttachment WHERE ID=?',[result.insertId]);
+    res.status(201).json({data:created[0]});
+  }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+}catch(e){next(e)}});
+
+router.put('/:id', requirePermission('tenants.documents'), requireWriteAccess, async (req,res,next)=>{try{
+  const tenantScope=scope(req);
+  const [rows]=await pool.query(
+    `SELECT a.*,t.OrganizationID FROM TenantAttachment a JOIN Tenant t ON t.TenantID=a.TenantID
+     WHERE a.ID=?${tenantScope.sql} LIMIT 1`,
+    [req.params.id,...tenantScope.params]
+  );
+  if(!rows.length)throw bad('Document not found',404);
+  const before=rows[0],body=req.body||{};
+  const dateValue=value=>{if(!value)return null;const text=String(value).slice(0,10);const date=new Date(`${text}T00:00:00Z`);if(!/^\d{4}-\d{2}-\d{2}$/.test(text)||Number.isNaN(date.getTime())||date.toISOString().slice(0,10)!==text)throw bad('Document dates must use YYYY-MM-DD format');return text};
+  const fields={
+    Title:body.Title===undefined?before.Title:String(body.Title).trim().slice(0,150)||before.Name,
+    Description:body.Description===undefined?before.Description:String(body.Description).trim().slice(0,1000)||null,
+    EffectiveDate:body.EffectiveDate===undefined?before.EffectiveDate:dateValue(body.EffectiveDate),
+    ExpiryDate:body.ExpiryDate===undefined?before.ExpiryDate:dateValue(body.ExpiryDate),
+    VisibilityLevel:body.VisibilityLevel===undefined?before.VisibilityLevel:['Organization','Staff only'].includes(String(body.VisibilityLevel))?String(body.VisibilityLevel):before.VisibilityLevel,
+  };
+  await pool.query(`UPDATE TenantAttachment SET Title=?,Description=?,EffectiveDate=?,ExpiryDate=?,VisibilityLevel=?,UpdatedDate=NOW() WHERE ID=?`,
+    [fields.Title,fields.Description,fields.EffectiveDate,fields.ExpiryDate,fields.VisibilityLevel,before.ID]);
+  const [after]=await pool.query('SELECT ID,Name,ContentType,TypeID,Title,Description,EffectiveDate,ExpiryDate,VisibilityLevel,Version,PreviousAttachmentID,UpdatedDate FROM TenantAttachment WHERE ID=?',[before.ID]);
+  await appendActivity(pool,{organizationId:before.OrganizationID,entityType:'tenants',entityId:before.TenantID,action:'document_metadata_updated',changes:{before,after:after[0]},user:req.user});
+  res.json({data:after[0]});
+}catch(e){next(e)}});
+
 router.delete('/:id', requirePermission('tenants.documents'), requireWriteAccess, async (req, res, next) => { try {
   const tenantScope = scope(req);
   const [rows] = await pool.query(
@@ -99,7 +163,7 @@ router.delete('/:id', requirePermission('tenants.documents'), requireWriteAccess
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await conn.query('DELETE FROM TenantAttachment WHERE ID = ?', [document.ID]);
+    await conn.query('UPDATE TenantAttachment SET IsArchived=1,UpdatedDate=NOW() WHERE ID = ?', [document.ID]);
     await appendActivity(conn, {
       organizationId: document.OrganizationID,
       entityType: 'tenants',

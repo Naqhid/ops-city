@@ -47,6 +47,7 @@ async function previewFile(f:FileRow){const blob=await apiBlob(`/building-files/
 export function BuildingsPage({query,setQuery,onCreate,onEdit,initialCreate=false,initialOrganization,onManageTenants,onOwnerLease,onExpenses,onAddTenant,canCreateOwner=false}:{query:string;setQuery:(v:string)=>void;onCreate:()=>void;onEdit:()=>void;initialCreate?:boolean;initialOrganization?:string;onManageTenants?:(id:number,name:string)=>void;onOwnerLease?:(id:number,name:string)=>void;onExpenses?:(id:number,name:string)=>void;onAddTenant?:(organizationId:number,buildingId:number,floorId:number,unitId:number)=>void;canCreateOwner?:boolean}){
  const [rows,setRows]=useState<BuildingRecord[]>([]); const [selected,setSelected]=useState<BuildingRecord|null>(null); const [tab,setTab]=useState<Tab>('Building'); const [isNew,setIsNew]=useState(false); const [search,setSearch]=useState(query); const [message,setMessage]=useState(''); const [loading,setLoading]=useState(true); const [saving,setSaving]=useState(false)
  const [editorDirty,setEditorDirty]=useState(false)
+ useEffect(()=>{if(!editorDirty)return;const handler=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',handler);return()=>window.removeEventListener('beforeunload',handler)},[editorDirty])
  const [refreshKey,setRefreshKey]=useState(0); const [statusFilter,setStatusFilter]=useState(''); const [typeFilter,setTypeFilter]=useState(''); const [organizationFilter,setOrganizationFilter]=useState(''); const [ownerFilter,setOwnerFilter]=useState(''); const [categoryFilter,setCategoryFilter]=useState(''); const [ownershipFilter,setOwnershipFilter]=useState(''); const [cityCountryFilter,setCityCountryFilter]=useState(''); const [availabilityFilter,setAvailabilityFilter]=useState(''); const [leaseFrom,setLeaseFrom]=useState(''); const [leaseTo,setLeaseTo]=useState('')
  const autoCreateStarted=useRef(false)
  const [orgs,setOrgs]=useState<Org[]>([]); const [owners,setOwners]=useState<Owner[]>([]); const [covers,setCovers]=useState<Record<number,number>>({})
@@ -153,6 +154,26 @@ export function BuildingsPage({query,setQuery,onCreate,onEdit,initialCreate=fals
    else setMessage(`Delete failed: ${e.message}`)}
  }
 
+ const removeUnit=async(fi:number,ui:number)=>{
+  const floor=selected!.floorPlan[fi];const unit=floor.units[ui]
+  if(!unit.dbId){changeFloor(fi,'units',floor.units.filter((_,i)=>i!==ui));setEditorDirty(true);return}
+  if(occupiedUnitIds.includes(unit.dbId)){setMessage('Unit cannot be deleted because an active tenant is assigned to it.') ;return}
+  try{
+   await apiRequest(`/units/${unit.dbId}/safe`,{method:'DELETE'})
+   changeFloor(fi,'units',floor.units.filter((_,i)=>i!==ui));setEditorDirty(true);setMessage('Unit deleted.')
+  }catch(e:any){
+   const code=e instanceof ApiError?e.body?.code:''
+   if(code==='CONFIRM_REQUIRED'){
+    if(window.confirm('This unit has rent or lease history. Permanently delete it and leave historical references unavailable?')){
+     try{
+      await apiRequest(`/units/${unit.dbId}/safe?confirm=1`,{method:'DELETE'})
+      changeFloor(fi,'units',floor.units.filter((_,i)=>i!==ui));setEditorDirty(true);setMessage('Unit deleted.')
+     }catch(e2:any){setMessage(`Delete failed: ${e2.message}`)}
+    }
+   }else setMessage(`Delete failed: ${e.message}`)
+  }
+ }
+
  // Unit rent / lease rows
  const savedUnits=selected?selected.floorPlan.flatMap(f=>f.units.filter(u=>u.dbId).map(u=>({...u,floor:f.name}))):[]
  const unitById=(id:number)=>savedUnits.find(u=>u.dbId===id)
@@ -197,7 +218,7 @@ export function BuildingsPage({query,setQuery,onCreate,onEdit,initialCreate=fals
    {(['bedrooms','bathrooms','hall','kitchen','balcony'] as (keyof Unit)[]).map(k=><td key={k}><input aria-label={k} value={u[k] as string} onChange={e=>changeUnit(fi,ui,{[k]:e.target.value})}/></td>)}
    <td><select aria-label="Furnish details" value={u.furnish} onChange={e=>changeUnit(fi,ui,{furnish:e.target.value})}>{!FURNISH.includes(u.furnish)&&<option>{u.furnish}</option>}{FURNISH.map(x=><option key={x}>{x}</option>)}</select></td>
    {(['electricity','water','privParking'] as (keyof Unit)[]).map(k=><td key={k}><input aria-label={k} value={u[k] as string} onChange={e=>changeUnit(fi,ui,{[k]:e.target.value})}/></td>)}
-   <td><input aria-label="Unit area" type="number" min="0" value={u.area} onChange={e=>changeUnit(fi,ui,{area:e.target.value})}/></td><td><select aria-label="Unit occupancy status" value={u.status} onChange={e=>changeUnit(fi,ui,{status:e.target.value})}>{['Available','Reserved','Under Maintenance','Inactive','Archived'].map(s=><option key={s}>{s}</option>)}</select></td><td><input aria-label="Unit comments" value={u.comments} onChange={e=>changeUnit(fi,ui,{comments:e.target.value})}/></td><td><div className="flex gap-1">{u.dbId&&occupiedUnitIds.includes(u.dbId)?<span className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-700">Occupied</span>:u.dbId&&u.status==='Available'&&floor.dbId&&selected.dbId&&onAddTenant?<button className="secondary-btn" onClick={()=>onAddTenant(Number(selected.organizationId),selected.dbId!,floor.dbId!,u.dbId!)}>Add tenant</button>:null}<button className="bm-icon-danger" onClick={()=>changeFloor(fi,'units',floor.units.filter((_,i)=>i!==ui))}><Trash2 size={14}/></button></div></td></tr>)}</tbody></table></div></Section>)}<button className="primary-btn bm-add-floor" onClick={()=>update('floorPlan',[...selected.floorPlan,emptyFloor(`Floor ${selected.floorPlan.length}`)])}><Plus size={16}/> Add floor</button></div>}
+   <td><input aria-label="Unit area" type="number" min="0" value={u.area} onChange={e=>changeUnit(fi,ui,{area:e.target.value})}/></td><td><select aria-label="Unit occupancy status" value={u.status} onChange={e=>changeUnit(fi,ui,{status:e.target.value})}>{['Available','Reserved','Under Maintenance','Inactive','Archived'].map(s=><option key={s}>{s}</option>)}</select></td><td><input aria-label="Unit comments" value={u.comments} onChange={e=>changeUnit(fi,ui,{comments:e.target.value})}/></td><td><div className="flex gap-1">{u.dbId&&occupiedUnitIds.includes(u.dbId)?<span className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-700">Occupied</span>:u.dbId&&u.status==='Available'&&floor.dbId&&selected.dbId&&onAddTenant?<button className="secondary-btn" onClick={()=>onAddTenant(Number(selected.organizationId),selected.dbId!,floor.dbId!,u.dbId!)}>Add tenant</button>:null}   <button className="bm-icon-danger" onClick={()=>void removeUnit(fi,ui)}><Trash2 size={14}/></button></div></td></tr>)}</tbody></table></div></Section>)}<button className="primary-btn bm-add-floor" onClick={()=>update('floorPlan',[...selected.floorPlan,emptyFloor(`Floor ${selected.floorPlan.length}`)])}><Plus size={16}/> Add floor</button></div>}
  {tab==='Unit Rent / Lease'&&<Section title="Unit rent / lease details" icon={<Home/>} note="A unit can have many rent rows over time but only one Active row. Save the building first so every unit exists.">
   <div className="bm-table-scroll"><table><thead><tr>{['Unit Name','Type','Currency','Lease Amount / Security Deposit','Base Rent','Monthly Maintenance','Priv Parking Cost','Misc Cost','Status','Date'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>
    {rents.map(r=>{const u=unitById(r.UnitID);return <tr key={r.RentID}><td>{u?.name||`#${r.UnitID}`}</td><td>{u?.type||'â€”'}</td><td>{r.Currency}</td><td>{r.LeaseAmount??'â€”'}</td><td>{r.BaseRent??'â€”'}</td><td>{r.MaintenanceCost??'â€”'}</td><td>{r.PrivParkingCost??'â€”'}</td><td>{r.MiscCost??'â€”'}</td><td><select value={r.Status} onChange={e=>void setRentStatus(r,e.target.value)}><option>Active</option><option>Inactive</option></select></td><td>{String(r.RentDate).slice(0,10)}</td></tr>})}

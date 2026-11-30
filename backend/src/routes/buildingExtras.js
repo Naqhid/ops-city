@@ -203,4 +203,65 @@ router.delete('/floors/:id/safe', requirePermission('floors_units.delete'), requ
   res.json({success: true});
 } catch (e) { await conn.rollback().catch(() => {}); if (e.extra) return res.status(e.status).json({error: e.message, ...e.extra}); next(e); } finally { conn.release(); } });
 
+// Unit removal is intentionally stricter than a normal CRUD delete:
+// occupied units are blocked, and units with financial history require confirmation.
+router.delete('/units/:id/safe', requirePermission('floors_units.delete'), requireWriteAccess, async (req, res, next) => {
+  const conn = await pool.getConnection();
+  try {
+    const admin = isPlatformAdmin(req.user);
+    const scope = admin ? '' : ' AND f.OrganizationID = ?';
+    const params = admin ? [req.params.id] : [req.params.id, req.user.organizationId];
+    const [units] = await conn.query(
+      `SELECT u.UnitID,u.ProfileUnitStatus,f.Building_BuildingID BuildingID
+       FROM Unit u JOIN Floor f ON f.FloorID=u.Floor_FloorID
+       WHERE u.UnitID=?${scope}`,
+      params
+    );
+    if (!units.length) throw bad('Unit not found', 404);
+
+    const [tenants] = await conn.query(
+      `SELECT TenantID FROM Tenant WHERE UnitID=? AND LOWER(COALESCE(Status,''))
+       NOT IN ('inactive','inactive','vacated','terminated','closed','settled') LIMIT 1`,
+      [req.params.id]
+    );
+    if (tenants.length) throw bad('Unit cannot be deleted because an active tenant is assigned to it', 409);
+
+    const [leases] = await conn.query(
+      'SELECT LeaseID FROM PropertyLease WHERE UnitID=? LIMIT 1',
+      [req.params.id]
+    );
+    const [rents] = await conn.query(
+      'SELECT ID FROM UnitRent WHERE UnitID=? LIMIT 1',
+      [req.params.id]
+    );
+    if ((leases.length || rents.length) && req.query.confirm !== '1') {
+      throw bad(
+        'This unit has rent or lease history. Confirm permanent deletion; historical tenant and lease records may become unavailable.',
+        409,
+        {code: 'CONFIRM_REQUIRED', leaseCount: leases.length, rentCount: rents.length}
+      );
+    }
+
+    await conn.beginTransaction();
+    await conn.query('DELETE FROM UnitRent WHERE UnitID=?', [req.params.id]);
+    await conn.query('DELETE FROM Unit WHERE UnitID=?', [req.params.id]);
+    await appendActivity(conn, {
+      organizationId: req.user.organizationId,
+      entityType: 'units',
+      entityId: req.params.id,
+      action: 'delete',
+      changes: {before: units[0], permanent: true},
+      user: req.user,
+    });
+    await conn.commit();
+    res.json({success: true});
+  } catch (e) {
+    await conn.rollback().catch(() => {});
+    if (e.extra) return res.status(e.status).json({error: e.message, ...e.extra});
+    next(e);
+  } finally {
+    conn.release();
+  }
+});
+
 export default router;
