@@ -89,7 +89,7 @@ router.get('/:id/download', requirePermission('tenants.view'), async (req, res, 
   const tenantScope = scope(req);
   const [rows] = await pool.query(
     `SELECT a.Name,a.ContentType,a.Data FROM TenantAttachment a
-     JOIN Tenant t ON t.TenantID = a.TenantID WHERE a.ID = ?${tenantScope.sql} LIMIT 1`,
+     JOIN Tenant t ON t.TenantID = a.TenantID WHERE a.ID = ? AND COALESCE(a.IsArchived,0)=0${tenantScope.sql} LIMIT 1`,
     [req.params.id, ...tenantScope.params]
   );
   if (!rows.length) throw bad('Document not found', 404);
@@ -104,7 +104,7 @@ router.post('/:id/replace', requirePermission('tenants.documents'), requireWrite
   if (!allowedTypes.has(req.file.mimetype)) throw bad('File type is not allowed');
   const tenantScope = scope(req);
   const [rows] = await pool.query(
-    `SELECT a.* FROM TenantAttachment a JOIN Tenant t ON t.TenantID=a.TenantID
+    `SELECT a.*,t.OrganizationID FROM TenantAttachment a JOIN Tenant t ON t.TenantID=a.TenantID
      WHERE a.ID=?${tenantScope.sql} LIMIT 1`,
     [req.params.id,...tenantScope.params]
   );

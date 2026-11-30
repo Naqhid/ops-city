@@ -14,4 +14,6 @@ Migration `013_floor_unit_profile_fields.sql` adds floor descriptions and unit a
 
 Migration `014_building_document_versions.sql` adds building-document descriptions, effective/expiry dates, related-record links, visibility, retained versions, and archive state. Apply it through the explicit migration runner before using document metadata and replacement versions.
 
+Migration `015_tenant_document_versions.sql` adds tenant-document descriptions, effective/expiry dates, visibility, retained versions, and archive state.
+
 Review the live schema and migration history, then back up the database before applying any migration. The `ALTER TABLE` statements are intentionally applied only by the explicit migration runner, not at server startup. The runner applies every numbered migration missing from `migration_history`, including earlier migrations; do not assume it will run only 005–007. Before a rollback, retain any records written to the new tables and activity log. Drop added tables/columns only after confirming the application no longer depends on them.

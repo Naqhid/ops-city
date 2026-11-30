@@ -1,4 +1,4 @@
-﻿CREATE TABLE IF NOT EXISTS `BuildingProfileDetails` (
+CREATE TABLE IF NOT EXISTS `BuildingProfileDetails` (
   `BuildingID` INT NOT NULL,
   `OrganizationID` INT NOT NULL,
   `BuildingType` VARCHAR(40) NOT NULL DEFAULT 'Residential',

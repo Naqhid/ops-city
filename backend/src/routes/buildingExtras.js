@@ -212,8 +212,9 @@ router.delete('/units/:id/safe', requirePermission('floors_units.delete'), requi
     const scope = admin ? '' : ' AND f.OrganizationID = ?';
     const params = admin ? [req.params.id] : [req.params.id, req.user.organizationId];
     const [units] = await conn.query(
-      `SELECT u.UnitID,u.ProfileUnitStatus,f.Building_BuildingID BuildingID
+      `SELECT u.UnitID,u.ProfileUnitStatus,f.Building_BuildingID BuildingID,b.Organization_OrganizationID OrganizationID
        FROM Unit u JOIN Floor f ON f.FloorID=u.Floor_FloorID
+       JOIN Building b ON b.BuildingID=f.Building_BuildingID
        WHERE u.UnitID=?${scope}`,
       params
     );
@@ -246,7 +247,7 @@ router.delete('/units/:id/safe', requirePermission('floors_units.delete'), requi
     await conn.query('DELETE FROM UnitRent WHERE UnitID=?', [req.params.id]);
     await conn.query('DELETE FROM Unit WHERE UnitID=?', [req.params.id]);
     await appendActivity(conn, {
-      organizationId: req.user.organizationId,
+      organizationId: units[0].OrganizationID ?? req.user.organizationId,
       entityType: 'units',
       entityId: req.params.id,
       action: 'delete',

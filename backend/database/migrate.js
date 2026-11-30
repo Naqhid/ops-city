@@ -29,7 +29,8 @@ try {
   for (const name of files) {
     const [rows] = await connection.execute('SELECT name FROM migration_history WHERE name = ?', [name]);
     if (rows.length) { console.log(`Skip already applied: ${name}`); continue; }
-    const sql = await fs.readFile(path.join(dir, name), 'utf8');
+    let sql = await fs.readFile(path.join(dir, name), 'utf8');
+    if (sql.charCodeAt(0) === 0xfeff) sql = sql.slice(1);
     console.log(`Applying ${name}...`);
     await connection.beginTransaction();
     try {
