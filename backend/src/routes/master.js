@@ -117,10 +117,12 @@ router.delete('/organizations/:id', requireRole('admin'), async (req, res, next)
 /* ---------- Roles ---------- */
 router.get('/roles', requireRole('admin', 'org_admin'), requirePermission('roles.view'), async (req, res, next) => { try {
   const [rows] = await pool.query(
-    `SELECT r.id,r.name,r.description,r.is_system,r.is_active,
+    `SELECT r.id,r.name,r.description,r.is_system,r.is_active,MAX(a.CreatedAt) last_updated_at,MAX(a.ActorEmail) last_updated_by,
        COUNT(DISTINCT ur.user_id) assigned_users,
        (SELECT COUNT(*) FROM app_role_permissions p WHERE p.role_id = r.id) permission_count
      FROM app_roles r LEFT JOIN app_user_roles ur ON ur.role_id = r.id
+     LEFT JOIN (SELECT EntityID,MAX(ActivityID) ActivityID FROM ActivityLog WHERE EntityType='roles' GROUP BY EntityID) latest ON latest.EntityID=CAST(r.id AS CHAR)
+     LEFT JOIN ActivityLog a ON a.ActivityID=latest.ActivityID
      GROUP BY r.id ORDER BY r.id`
   );
   res.json({data: rows});

@@ -22,10 +22,10 @@ const expenseTypes = ['Maintenance', 'General Building Expense', 'Electricity', 
 const paymentMethods = ['Bank Transfer', 'Cash', 'Online', 'Cheque', 'Credit Card', 'Debit Card']
 const docTypes = ['Invoice', 'Payment Receipt', 'Quotation', 'Photo', 'Work Order', 'Other']
 
-export function BuildingExpensesPage(props: { query?: string; setQuery?: (v: string) => void }) {
+export function BuildingExpensesPage(props: { query?: string; setQuery?: (v: string) => void; initialBuildingId?: number }) {
   const [tab, setTab] = useState<'expenses' | 'maintenance'>('expenses')
   const [unit, setUnit] = useState('')
-  const [buildingId, setBuildingId] = useState('')
+  const [buildingId, setBuildingId] = useState(props.initialBuildingId ? String(props.initialBuildingId) : '')
   const [search, setSearch] = useState(props.query || '')
   const [pageSize, setPageSize] = useState('25')
   const [page, setPage] = useState(1)

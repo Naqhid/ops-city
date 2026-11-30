@@ -8,4 +8,6 @@ Migration `006_property_workflows.sql` adds new tables for versioned property le
 
 Migration `007_tenant_profile_fields.sql` adds optional identity/contact and prior-tenancy fields to the existing `Tenant` table. Existing tenant rows are retained and the added values start as `NULL`.
 
+Migration `012_building_profile_details.sql` adds organization-scoped ownership, valuation, utility responsibility, extended building type/status, and location/construction details used by the React building profile. Apply it through the explicit migration runner before using those profile fields.
+
 Review the live schema and migration history, then back up the database before applying any migration. The `ALTER TABLE` statements are intentionally applied only by the explicit migration runner, not at server startup. The runner applies every numbered migration missing from `migration_history`, including earlier migrations; do not assume it will run only 005–007. Before a rollback, retain any records written to the new tables and activity log. Drop added tables/columns only after confirming the application no longer depends on them.

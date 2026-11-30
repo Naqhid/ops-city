@@ -51,12 +51,14 @@ router.get('/activity', async (req, res, next) => { try {
   const entityType = String(req.query.entityType || '');
   if (!entityType) return res.status(400).json({error: 'entityType is required'});
   const tenantHistory = entityType === 'tenant-history';
-  const activityArea = tenantHistory ? 'tenants' : permissionAreaForEntity(entityType);
+  const buildingHistory = entityType === 'building-history';
+  const activityArea = tenantHistory ? 'tenants' : buildingHistory ? 'buildings' : permissionAreaForEntity(entityType);
   const permissions = await permissionsForUser(req.user);
   if (!admin && (!activityArea || !hasPermission(permissions, `${activityArea}.history`))) {
     return res.status(403).json({error: 'You do not have permission to view this history'});
   }
   if (tenantHistory && !req.query.entityId) return res.status(400).json({error: 'entityId is required for tenant history'});
+  if (buildingHistory && !req.query.entityId) return res.status(400).json({error: 'entityId is required for building history'});
   const orgClause = admin ? '' : ' WHERE OrganizationID = ?';
   const params = admin ? [] : [req.user.organizationId];
   let where;
@@ -73,6 +75,28 @@ router.get('/activity', async (req, res, next) => { try {
       ))
     )`;
     params.push(tenantId, tenantId, tenantId);
+  } else if (buildingHistory) {
+    const buildingId = String(req.query.entityId).slice(0, 100);
+    where = `${orgClause ? ' WHERE OrganizationID = ? AND ' : ' WHERE '}(
+      (EntityType = 'buildings' AND EntityID = ?)
+      OR (EntityType = 'floors' AND EntityID IN (
+        SELECT CAST(FloorID AS CHAR) FROM Floor WHERE Building_BuildingID = ?
+      ))
+      OR (EntityType = 'units' AND EntityID IN (
+        SELECT CAST(u.UnitID AS CHAR) FROM Unit u JOIN Floor f ON f.FloorID = u.Floor_FloorID WHERE f.Building_BuildingID = ?
+      ))
+      OR (EntityType = 'building-leases' AND EntityID IN (
+        SELECT CAST(LeaseID AS CHAR) FROM PropertyLease WHERE BuildingID = ?
+      ))
+      OR (EntityType = 'building-lease-schedule' AND EntityID IN (
+        SELECT CAST(s.ScheduleID AS CHAR) FROM LeaseSchedule s
+        JOIN PropertyLease l ON l.LeaseID = s.LeaseID WHERE l.BuildingID = ?
+      ))
+      OR (EntityType = 'expenses' AND EntityID IN (
+        SELECT CAST(ExpenseID AS CHAR) FROM PropertyExpense WHERE BuildingID = ?
+      ))
+    )`;
+    params.push(buildingId, buildingId, buildingId, buildingId, buildingId, buildingId);
   } else {
     const conditions = ['EntityType = ?'];
     params.push(entityType.slice(0, 80));
@@ -126,6 +150,46 @@ router.use('/:resource', async (req, res, next) => {
 
 // Business rules that apply on top of generic CRUD.
 async function validateWrite(req, name, data, id) {
+  if (name === 'buildings') {
+    if (data.BlCode !== undefined && String(data.BlCode).trim()) {
+      const orgScopeSql = isPlatformAdmin(req.user) ? '' : ' AND Organization_OrganizationID = ?';
+      const params = [String(data.BlCode).trim(), id || 0, ...(isPlatformAdmin(req.user) ? [] : [req.user.organizationId])];
+      const [duplicates] = await pool.query(`SELECT BuildingID FROM Building WHERE BlCode = ? AND BuildingID <> ?${orgScopeSql} LIMIT 1`, params);
+      if (duplicates.length) throw Object.assign(new Error('Building code must be unique within the organization'), {status: 409});
+    }
+    return;
+  }
+  if (name === 'floors') {
+    let buildingId = data.Building_BuildingID;
+    if (id && buildingId === undefined) {
+      const [current] = await pool.query('SELECT Building_BuildingID FROM Floor WHERE FloorID = ?', [id]);
+      buildingId = current[0]?.Building_BuildingID;
+    }
+    if (!buildingId || !String(data.FloorName ?? '').trim()) throw Object.assign(new Error('Floor name and building are required'), {status: 400});
+    const buildingScope = isPlatformAdmin(req.user) ? '' : ' AND Organization_OrganizationID = ?';
+    const [parent] = await pool.query(`SELECT BuildingID FROM Building WHERE BuildingID = ?${buildingScope} LIMIT 1`, [buildingId, ...(isPlatformAdmin(req.user) ? [] : [req.user.organizationId])]);
+    if (!parent.length) throw Object.assign(new Error('Floor building does not belong to your organization'), {status: 403});
+    const [duplicates] = await pool.query('SELECT FloorID FROM Floor WHERE Building_BuildingID = ? AND LOWER(FloorName) = LOWER(?) AND FloorID <> ? LIMIT 1', [buildingId, String(data.FloorName).trim(), id || 0]);
+    if (duplicates.length) throw Object.assign(new Error('Floor name must be unique within the building'), {status: 409});
+    return;
+  }
+  if (name === 'units') {
+    let floorId = data.Floor_FloorID;
+    let unitName = data.UnitName;
+    if (id && (floorId === undefined || unitName === undefined)) {
+      const [current] = await pool.query('SELECT Floor_FloorID,UnitName FROM Unit WHERE UnitID = ?', [id]);
+      floorId = floorId ?? current[0]?.Floor_FloorID;
+      unitName = unitName ?? current[0]?.UnitName;
+    }
+    if (!floorId || !String(unitName ?? '').trim()) throw Object.assign(new Error('Unit name and floor are required'), {status: 400});
+    const scopeSql = isPlatformAdmin(req.user) ? '' : ' AND f.OrganizationID = ? AND b.Organization_OrganizationID = ?';
+    const scopeParams = isPlatformAdmin(req.user) ? [] : [req.user.organizationId, req.user.organizationId];
+    const [parent] = await pool.query(`SELECT f.FloorID FROM Floor f JOIN Building b ON b.BuildingID=f.Building_BuildingID WHERE f.FloorID = ?${scopeSql} LIMIT 1`, [floorId, ...scopeParams]);
+    if (!parent.length) throw Object.assign(new Error('Unit floor does not belong to your organization'), {status: 403});
+    const [duplicates] = await pool.query(`SELECT u.UnitID FROM Unit u JOIN Floor f ON f.FloorID=u.Floor_FloorID WHERE f.Building_BuildingID=(SELECT Building_BuildingID FROM Floor WHERE FloorID=?) AND LOWER(u.UnitName)=LOWER(?) AND u.UnitID<>? LIMIT 1`, [floorId, String(unitName).trim(), id || 0]);
+    if (duplicates.length) throw Object.assign(new Error('Unit name must be unique within the building'), {status: 409});
+    return;
+  }
   if (name === 'tenants') {
     let values = data;
     if (id) {

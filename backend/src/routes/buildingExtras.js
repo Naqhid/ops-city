@@ -31,6 +31,71 @@ async function loadFile(req, id) {
   return rows[0];
 }
 
+router.get('/building-profiles', requirePermission('buildings.view'), async (req, res, next) => { try {
+  const own = isPlatformAdmin(req.user) ? '' : 'WHERE b.Organization_OrganizationID = ?';
+  const params = isPlatformAdmin(req.user) ? [] : [req.user.organizationId];
+  const [rows] = await pool.query(`SELECT b.*,d.BuildingType ProfileBuildingType,d.OperationalStatus ProfileOperationalStatus,d.OwnershipType,d.OwnerID,o.OwnerName,
+    d.CurrentValue,d.ValueCurrency,d.ValuationDate,d.ElectricityResponsibility,d.WaterResponsibility,d.UtilitiesPaidBy,d.BuildingNumber,d.ZoneNumber,d.StreetNumber,d.ConstructionBlock,d.ConstructionSite,d.AreaUnit,
+    (SELECT COUNT(*) FROM Floor f WHERE f.Building_BuildingID=b.BuildingID) FloorCount,
+    (SELECT p.EndDate FROM PropertyLease p WHERE p.BuildingID=b.BuildingID AND p.EntityType='building' AND p.Status IN ('Active','Draft') ORDER BY p.Version DESC LIMIT 1) OwnerLeaseEndDate,
+    (SELECT p.RenewalDate FROM PropertyLease p WHERE p.BuildingID=b.BuildingID AND p.EntityType='building' AND p.Status IN ('Active','Draft') ORDER BY p.Version DESC LIMIT 1) OwnerLeaseRenewalDate,
+    (SELECT COUNT(*) FROM Unit u JOIN Floor f ON f.FloorID=u.Floor_FloorID WHERE f.Building_BuildingID=b.BuildingID) UnitCount,
+    (SELECT COUNT(DISTINCT t.UnitID) FROM Tenant t JOIN Unit u ON u.UnitID=t.UnitID JOIN Floor f ON f.FloorID=u.Floor_FloorID WHERE f.Building_BuildingID=b.BuildingID AND LOWER(t.Status) NOT IN ('inactive','vacated','closed','terminated')) OccupiedUnitCount
+    FROM Building b LEFT JOIN BuildingProfileDetails d ON d.BuildingID=b.BuildingID AND d.OrganizationID=b.Organization_OrganizationID LEFT JOIN Owner o ON o.OwnerID=d.OwnerID AND o.OrganizationID=b.Organization_OrganizationID ${own} ORDER BY b.BuildingID DESC`, params);
+  res.json({data: rows});
+} catch (e) { next(e); } });
+
+router.get('/buildings/:id/profile-details', requirePermission('buildings.view'), async (req, res, next) => { try {
+  const building = await loadBuilding(req, req.params.id);
+  const [rows] = await pool.query('SELECT * FROM BuildingProfileDetails WHERE BuildingID = ? AND OrganizationID = ?', [building.BuildingID, building.org]);
+  res.json({data: rows[0] || {BuildingID: building.BuildingID, OrganizationID: building.org, BuildingType: 'Residential', OperationalStatus: 'Active', OwnershipType: 'Owned', OwnerID: null, CurrentValue: null, ValueCurrency: 'QAR', ValuationDate: null, ElectricityResponsibility: null, WaterResponsibility: null, UtilitiesPaidBy: null}});
+} catch (e) { next(e); } });
+
+router.put('/buildings/:id/profile-details', requirePermission('buildings.edit'), requireWriteAccess, async (req, res, next) => { try {
+  const building = await loadBuilding(req, req.params.id);
+  const body = req.body || {};
+  const buildingType = String(body.BuildingType || 'Residential').trim();
+  if (!['Residential', 'Commercial', 'Mixed Use', 'Villa', 'Apartment', 'Office', 'Warehouse', 'Land'].includes(buildingType)) throw bad('Building type is invalid');
+  const operationalStatus = String(body.OperationalStatus || 'Active').trim();
+  if (!['Active', 'Inactive', 'Decommissioned', 'Returned to Owner', 'Under Renovation', 'Archived'].includes(operationalStatus)) throw bad('Building status is invalid');
+  const ownershipType = String(body.OwnershipType || 'Owned').trim();
+  if (!['Owned', 'Leased', 'Managed', 'Other'].includes(ownershipType)) throw bad('Ownership type is invalid');
+  const ownerId = body.OwnerID ? Number(body.OwnerID) : null;
+  if (ownerId && !Number.isInteger(ownerId)) throw bad('Owner selection is invalid');
+  if (['Leased', 'Managed'].includes(ownershipType) && !ownerId) throw bad('Select an owner for leased or managed buildings');
+  if (ownerId) {
+    const [owners] = await pool.query('SELECT OwnerID FROM Owner WHERE OwnerID = ? AND OrganizationID = ?', [ownerId, building.org]);
+    if (!owners.length) throw bad('Selected owner does not belong to this organization', 403);
+  }
+  const currentValue = body.CurrentValue === '' || body.CurrentValue == null ? null : Number(body.CurrentValue);
+  if (currentValue !== null && (!Number.isFinite(currentValue) || currentValue < 0)) throw bad('Building value must be a non-negative amount');
+  const valueCurrency = String(body.ValueCurrency || 'QAR').trim().toUpperCase();
+  if (!/^[A-Z]{3,10}$/.test(valueCurrency)) throw bad('Valuation currency is invalid');
+  const valuationDate = body.ValuationDate ? new Date(`${String(body.ValuationDate).slice(0, 10)}T00:00:00Z`) : null;
+  if (body.ValuationDate && (Number.isNaN(valuationDate.getTime()) || valuationDate.toISOString().slice(0, 10) !== String(body.ValuationDate).slice(0, 10))) throw bad('Valuation date is invalid');
+  const [beforeRows] = await pool.query('SELECT * FROM BuildingProfileDetails WHERE BuildingID = ? AND OrganizationID = ?', [building.BuildingID, building.org]);
+  const fields = {
+    BuildingType: buildingType, OperationalStatus: operationalStatus,
+    BuildingNumber: String(body.BuildingNumber || '').slice(0, 40) || null,
+    ZoneNumber: String(body.ZoneNumber || '').slice(0, 40) || null,
+    StreetNumber: String(body.StreetNumber || '').slice(0, 40) || null,
+    ConstructionBlock: String(body.ConstructionBlock || '').slice(0, 80) || null,
+    ConstructionSite: String(body.ConstructionSite || '').slice(0, 80) || null,
+    AreaUnit: String(body.AreaUnit || 'sq ft').slice(0, 20),
+    OwnershipType: ownershipType, OwnerID: ownerId, CurrentValue: currentValue, ValueCurrency: valueCurrency, ValuationDate: valuationDate,
+    ElectricityResponsibility: String(body.ElectricityResponsibility || '').slice(0, 40) || null,
+    WaterResponsibility: String(body.WaterResponsibility || '').slice(0, 40) || null,
+    UtilitiesPaidBy: String(body.UtilitiesPaidBy || '').slice(0, 120) || null,
+  };
+  const columns = Object.keys(fields);
+  await pool.query(`INSERT INTO BuildingProfileDetails (BuildingID,OrganizationID,${columns.join(',')},UpdatedBy)
+    VALUES (?,?,${columns.map(() => '?').join(',')},?) ON DUPLICATE KEY UPDATE ${columns.map(column => `${column}=VALUES(${column})`).join(',')},UpdatedBy=VALUES(UpdatedBy)`,
+    [building.BuildingID, building.org, ...columns.map(column => fields[column]), req.user.email]);
+  const [afterRows] = await pool.query('SELECT * FROM BuildingProfileDetails WHERE BuildingID = ? AND OrganizationID = ?', [building.BuildingID, building.org]);
+  await appendActivity(pool, {organizationId: building.org, entityType: 'buildings', entityId: building.BuildingID, action: 'profile_details_updated', changes: {before: beforeRows[0] || null, after: afterRows[0]}, user: req.user});
+  res.json({data: afterRows[0]});
+} catch (e) { next(e); } });
+
 router.get('/building-files', async (req, res, next) => { try {
   if (req.query.buildingId === undefined) { // first image per building, for list thumbnails
     const admin = isPlatformAdmin(req.user);

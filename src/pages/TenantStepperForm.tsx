@@ -23,6 +23,7 @@ type StepId = 1 | 2 | 3 | 4 | 5 | 6
 interface Props {
   onCancel: () => void
   onComplete: (tenantId: number) => void
+  initialAllocation?: { organizationId: number; buildingId: number; floorId: number; unitId: number } | null
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -79,7 +80,7 @@ const STEPS: { id: StepId; label: string }[] = [
 ]
 
 // ─── Component ───────────────────────────────────────────────────────────────
-export default function TenantStepperForm({ onCancel, onComplete }: Props) {
+export default function TenantStepperForm({ onCancel, onComplete, initialAllocation }: Props) {
   const [step, setStep] = useState<StepId>(1)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -97,7 +98,7 @@ export default function TenantStepperForm({ onCancel, onComplete }: Props) {
 
   // ── Step 1 — Allocation ───────────────────────────────────────────────────
   const [alloc, setAlloc] = useState({
-    organizationId: '', buildingId: '', floorId: '', unitId: '',
+    organizationId: initialAllocation ? String(initialAllocation.organizationId) : '', buildingId: initialAllocation ? String(initialAllocation.buildingId) : '', floorId: initialAllocation ? String(initialAllocation.floorId) : '', unitId: initialAllocation ? String(initialAllocation.unitId) : '',
     status: 'Active', type: 'Personal',
   })
 

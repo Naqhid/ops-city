@@ -152,3 +152,5 @@
 .nav-search button{border:0;background:transparent;color:#69768b;display:flex;padding:2px}
 .nav-empty{padding:14px 10px;color:#69768b;font-size:13px}
 .nav-search+.sidebar-nav{height:calc(100vh - 213px)}
+
+.bm-profile-header{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap}.bm-profile-header h2{margin:0;color:#1e3a5f;font-size:22px}.bm-profile-header p{margin:5px 0 0;color:#64748b;font-size:13px}.bm-profile-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}

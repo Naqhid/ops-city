@@ -45,7 +45,7 @@ function typeIcon(type: string): string {
   return '🔔'
 }
 
-export function NotificationsPanel({ hasPermission }: { hasPermission: (p: string) => boolean }) {
+export function NotificationsPanel({ hasPermission, onViewRecord }: { hasPermission: (p: string) => boolean; onViewRecord?: (entityType: string, entityId: string) => void }) {
   const [open, setOpen] = useState(false)
   const [reminders, setReminders] = useState<Reminder[]>([])
   const [loading, setLoading] = useState(false)
@@ -302,8 +302,10 @@ export function NotificationsPanel({ hasPermission }: { hasPermission: (p: strin
                     </div>
                   </div>
                 </div>
-                {canManage && (
+                {(canManage || onViewRecord) && (
                   <div style={{ display: 'flex', gap: 6, marginTop: 8, paddingLeft: 30 }}>
+                    {onViewRecord && <button onClick={() => { onViewRecord(r.EntityType, r.EntityID); setOpen(false) }} style={{ border: '1px solid #dbeafe', borderRadius: 6, padding: '3px 10px', fontSize: 10, background: '#eff6ff', cursor: 'pointer', color: '#2563eb', fontWeight: 600 }}>View record</button>}
+                    {canManage && <>
                     {r.Status === 'Unread' && (
                       <button
                         onClick={() => void action(r.ReminderID, 'read')}
@@ -324,6 +326,7 @@ export function NotificationsPanel({ hasPermission }: { hasPermission: (p: strin
                     >
                       Dismiss
                     </button>
+                    </>}
                   </div>
                 )}
               </div>

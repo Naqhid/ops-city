@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { apiBlob, apiRequest, apiUpload, createResource, listAll, updateResource } from "../lib/api";
-import { Eye, Pencil, Trash2 } from "lucide-react";
+import { Download, Eye, Pencil, Trash2 } from "lucide-react";
 import { DataTable } from "../shared";
 import { TenantAgreementsTab } from "./TenantAgreementsTab";
 import { InvoiceHistoryModal } from "./InvoiceHistoryModal";
@@ -120,7 +120,7 @@ function IconButton({ children, onClick, tone = "success", title }: { children: 
   return <button type="button" title={title} onClick={onClick} className={`inline-flex h-8 w-8 items-center justify-center rounded-md text-sm shadow-sm transition ${tones[tone]}`}>{children}</button>;
 }
 
-export default function TenantsAndRentalsPage(_props: { query?: string; setQuery?: (v: string) => void; onNewTenant?: () => void } = {}) {
+export default function TenantsAndRentalsPage(_props: { query?: string; setQuery?: (v: string) => void; onNewTenant?: () => void; initialBuildingId?: number } = {}) {
   const [buildings, setBuildings] = useState<Building[]>([]);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [unitRows, setUnitRows] = useState<Record<string, any>[]>([]);
@@ -132,7 +132,8 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     setLoading(true);
     setApiError("");
     try {
-    const [bRows,tRows,fRows,uRows] = await Promise.all([listAll<Record<string, any>>("buildings"), listAll<Record<string, any>>("tenants"), listAll<Record<string, any>>("floors"), listAll<Record<string, any>>("units")]);
+    const [bRows,tenantDirectory,fRows,uRows] = await Promise.all([listAll<Record<string, any>>("buildings"), apiRequest<{data: Record<string, any>[]}>("/workflows/tenant-directory"), listAll<Record<string, any>>("floors"), listAll<Record<string, any>>("units")]);
+    const tRows = tenantDirectory.data;
     setBuildings(bRows.map((r,i)=>({id:String(r.BuildingCode ?? r.BuildingID ?? r.ItemCode ?? i+1), recordId:String(r.BuildingID ?? ""), organizationId:String(r.Organization_OrganizationID ?? ""), name:String(r.BuildingName ?? r.Name ?? r.Description ?? "Building"), type:String(r.BuildingType ?? r.Type ?? ""), category:String(r.Category ?? ""), categoryName:String(r.CategoryName ?? ""), address:String(r.Address ?? r.Address1 ?? ""), latitude:String(r.Latitude ?? ""), longitude:String(r.Longitude ?? ""), status:String(r.Status ?? "Active"), electricity:String(r.ElectricityNumber ?? ""), water:String(r.WaterNumber ?? "")})));
     const unitsById = new Map(uRows.map(unit => [String(unit.UnitID), unit]));
     const floorsById = new Map(fRows.map(floor => [String(floor.FloorID), floor]));
@@ -148,10 +149,19 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   };
   useEffect(() => { void loadDirectory(); }, []);
   const [selectedBuilding, setSelectedBuilding] = useState<Building | null>(null);
+  useEffect(() => { if (_props.initialBuildingId && buildings.length && !selectedBuilding) { const building = buildings.find(row => Number(row.recordId) === _props.initialBuildingId); if (building) setSelectedBuilding(building); } }, [_props.initialBuildingId, buildings, selectedBuilding]);
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
   const [tab, setTab] = useState<"Tenant" | "Other Details" | "Transactions" | "Close Out" | "Lease Versions" | "Agreements" | "History">("Tenant");
   const [buildingSearch, setBuildingSearch] = useState("");
   const [tenantSearch, setTenantSearch] = useState("");
+  const [tenantStatusFilter, setTenantStatusFilter] = useState("");
+  const [tenantTypeFilter, setTenantTypeFilter] = useState("");
+  const [tenantNationalityFilter, setTenantNationalityFilter] = useState("");
+  const [tenantLeaseStatusFilter, setTenantLeaseStatusFilter] = useState("");
+  const [tenantOccupancyFilter, setTenantOccupancyFilter] = useState("");
+  const [tenantPaymentFilter, setTenantPaymentFilter] = useState("");
+  const [tenantRenewalFilter, setTenantRenewalFilter] = useState(false);
+  const [tenantExpiredIdFilter, setTenantExpiredIdFilter] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
   const [rentRows, setRentRows] = useState<RentRow[]>([]);
   const [rentSearch, setRentSearch] = useState("");
@@ -177,7 +187,34 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
 
   const filteredBuildings = useMemo(() => buildings.filter(b => `${b.id} ${b.name} ${b.type} ${b.category} ${b.status}`.toLowerCase().includes(buildingSearch.toLowerCase())), [buildings, buildingSearch]);
-  const filteredTenants = useMemo(() => tenants.filter(t => t.buildingId === selectedBuilding?.recordId && `${t.name} ${t.type} ${t.status} ${t.floor} ${t.unit}`.toLowerCase().includes(tenantSearch.toLowerCase())), [tenants, selectedBuilding, tenantSearch]);
+  const filteredTenants = useMemo(() => tenants.filter(t => {
+    const row = t.raw;
+    const searchMatch = `${t.name} ${t.type} ${t.status} ${t.floor} ${t.unit} ${JSON.stringify(row)}`.toLowerCase().includes(tenantSearch.toLowerCase());
+    const nationality = String(row.Nationality ?? row.Country ?? "");
+    const leaseStatus = String(row.ContractStatus ?? row.LeaseStatus ?? "");
+    const occupancy = String(row.OccupancyStatus ?? row.UnitStatus ?? (t.status.toLowerCase() === "active" ? "Occupied" : "Available"));
+    const paymentStatus = String(row.PaymentStatus ?? row.RentStatus ?? "");
+    const renewalDate = dateForInput(row.RenewalDate ?? row.ContractRenewalDate);
+    const idExpiry = dateForInput(row.IDExpiryDate ?? row.IdExpiryDate ?? row.IdentificationExpiryDate);
+    const today = new Date().toISOString().slice(0, 10);
+    const renewalHorizon = new Date(); renewalHorizon.setUTCDate(renewalHorizon.getUTCDate() + 90);
+    const renewalCutoff = renewalHorizon.toISOString().slice(0, 10);
+    return t.buildingId === selectedBuilding?.recordId && searchMatch &&
+      (!tenantStatusFilter || t.status === tenantStatusFilter) &&
+      (!tenantTypeFilter || t.type === tenantTypeFilter) &&
+      (!tenantNationalityFilter || nationality === tenantNationalityFilter) &&
+      (!tenantLeaseStatusFilter || leaseStatus === tenantLeaseStatusFilter) &&
+      (!tenantOccupancyFilter || occupancy === tenantOccupancyFilter) &&
+      (!tenantPaymentFilter || paymentStatus === tenantPaymentFilter) &&
+      (!tenantRenewalFilter || (!!renewalDate && renewalDate >= today && renewalDate <= renewalCutoff)) &&
+      (!tenantExpiredIdFilter || (!!idExpiry && idExpiry < today));
+  }), [tenants, selectedBuilding, tenantSearch, tenantStatusFilter, tenantTypeFilter, tenantNationalityFilter, tenantLeaseStatusFilter, tenantOccupancyFilter, tenantPaymentFilter, tenantRenewalFilter, tenantExpiredIdFilter]);
+  const exportTenantDirectory = () => {
+    const fields = ['tenant_id', 'name', 'type', 'status', 'organization', 'building', 'floor', 'unit', 'email', 'phone', 'lease_end'];
+    const quote = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const csv = [fields.map(quote).join(','), ...filteredTenants.map(t => [t.id, t.name, t.type, t.status, selectedBuilding?.organizationId, selectedBuilding?.name, t.floor, t.unit, t.raw.Email || t.raw.ContactEmail || t.raw.TenantEmail, t.raw.Phone || t.raw.ContactNo || t.raw.ContactNumber, t.raw.ContractEndDate || t.raw.EndDate].map(quote).join(','))].join('\r\n');
+    const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'})); link.download = 'tenants.csv'; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  };
   const filteredRentRows = useMemo(() => rentRows.filter(row => {
     const text = `${row.year} ${row.month} ${row.date} ${row.type} ${row.method} ${row.description} ${row.currency}`.toLowerCase();
     return text.includes(rentSearch.toLowerCase()) && (!transactionFrom || row.date >= transactionFrom) && (!transactionTo || row.date <= transactionTo);
@@ -195,6 +232,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   const [closeOutDate, setCloseOutDate] = useState("");
   const [closeOutReason, setCloseOutReason] = useState("");
   const [closeOutLines, setCloseOutLines] = useState<{id: number; type: string; description: string; amount: string}[]>([]);
+  const [settlementPreview, setSettlementPreview] = useState<{deposits: number; outstanding: number; finalLines: number; estimatedNet: number} | null>(null);
   // Lease versions
   const [leaseVersions, setLeaseVersions] = useState<Record<string, any>[]>([]);
   // Waive state
@@ -515,6 +553,9 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     if (!tenantLease) { notify("There is no saved lease to close."); return; }
     if (!closeOutDate) { notify("Enter a closure date."); return; }
     if (!closeOutReason.trim()) { notify("Enter a closure reason."); return; }
+    if (closeOutLines.some(line => !line.type || !line.description.trim() || !Number.isFinite(Number(line.amount)) || Number(line.amount) <= 0)) {
+      notify("Complete each final line with a type, description, and positive amount, or remove the blank line."); return;
+    }
     try {
       await apiRequest(`/workflows/leases/${tenantLease.LeaseID}/close-out`, {
         method: "POST",
@@ -531,10 +572,16 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
       notify("Close-out started. Settle all outstanding rows before completing.");
     } catch (e) { notify(`Could not start close-out: ${e instanceof Error ? e.message : "request failed"}`); }
   };
-  const addCloseOutLine = () => setCloseOutLines(l => [...l, {id: Date.now(), type: "", description: "", amount: ""}]);
+  const addCloseOutLine = () => { setSettlementPreview(null); setCloseOutLines(l => [...l, {id: Date.now(), type: "", description: "", amount: ""}]); };
+  const calculateSettlement = () => {
+    const deposits = rentRows.filter(row => /deposit/i.test(row.type)).reduce((sum, row) => sum + row.paid, 0);
+    const outstanding = rentRows.reduce((sum, row) => sum + Math.max(0, row.balance), 0);
+    const finalLines = closeOutLines.reduce((sum, line) => sum + (Number(line.amount) || 0), 0);
+    setSettlementPreview({deposits, outstanding, finalLines, estimatedNet: deposits - outstanding - finalLines});
+  };
   const updateCloseOutLine = (id: number, patch: Partial<{type:string;description:string;amount:string}>) =>
-    setCloseOutLines(l => l.map(x => x.id === id ? {...x, ...patch} : x));
-  const removeCloseOutLine = (id: number) => setCloseOutLines(l => l.filter(x => x.id !== id));
+    { setSettlementPreview(null); setCloseOutLines(l => l.map(x => x.id === id ? {...x, ...patch} : x)); };
+  const removeCloseOutLine = (id: number) => { setSettlementPreview(null); setCloseOutLines(l => l.filter(x => x.id !== id)); };
   const waiveLine = async (scheduleId: number, reason: string) => {
     try {
       await apiRequest(`/workflows/schedules/${scheduleId}/waive`, {
@@ -667,8 +714,16 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
         </div>
       </> : !selectedTenant ? <>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-4"><div><button onClick={() => setSelectedBuilding(null)} className="mb-3 text-sm font-semibold text-sky-700 hover:underline">â† All buildings</button><h1 className="text-2xl font-bold text-slate-900">Tenants</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} <span className="mx-2">â€¢</span>{selectedBuilding.id}</p></div><div className="flex gap-2"><Button onClick={()=>_props.onNewTenant ? _props.onNewTenant() : startNewTenant()}>ï¼‹ Create New</Button></div></div>
-        <div className={cardClass}><div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-semibold">Tenant directory</h2><p className="mt-1 text-xs text-slate-500">Click a tenant name to open the tenant setup tabs.</p></div><div className="flex gap-2"><input className={`${inputClass} sm:max-w-xs`} placeholder="Search tenants..." value={tenantSearch} onChange={e => setTenantSearch(e.target.value)}/><Button tone="light" onClick={() => void loadDirectory()}>Refresh</Button></div></div>
-          {loading ? <p className="p-5 text-sm text-slate-500">Loading tenantsâ€¦</p> : <DataTable data={filteredTenants} columns={[{key:'name',label:'Tenant Name',render:(val,row)=>(<button className="font-semibold text-sky-700 hover:underline" onClick={()=>openTenant(row)}>{val}</button>)},{key:'type',label:'Tenant Type'},{key:'status',label:'Status',render:(val)=>(<span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${val === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{val}</span>)},{key:'floor',label:'Floor Name'},{key:'floorCode',label:'Floor Code'},{key:'unit',label:'Unit'},{key:'unitCode',label:'Unit Code'}]} pageSize={25} emptyMessage="No tenants found" onRowClick={(row)=>openTenant(row)}/>}
+        <div className={cardClass}><div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-semibold">Tenant directory</h2><p className="mt-1 text-xs text-slate-500">Click a tenant name to open the tenant setup tabs.</p></div><div className="flex flex-wrap items-center gap-2"><input className={`${inputClass} sm:max-w-xs`} placeholder="Search tenants..." value={tenantSearch} onChange={e => setTenantSearch(e.target.value)}/><select aria-label="Filter tenant status" className={inputClass} value={tenantStatusFilter} onChange={e=>setTenantStatusFilter(e.target.value)}><option value="">All statuses</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>t.status))].map(value=><option key={value}>{value}</option>)}</select><select aria-label="Filter tenant type" className={inputClass} value={tenantTypeFilter} onChange={e=>setTenantTypeFilter(e.target.value)}><option value="">All types</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>t.type))].map(value=><option key={value}>{value}</option>)}</select><Button tone="light" onClick={exportTenantDirectory} disabled={!filteredTenants.length}><Download size={14}/> Export</Button><Button tone="light" onClick={() => void loadDirectory()}>Refresh</Button></div></div>
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-4">
+            <select aria-label="Filter nationality" className={inputClass} value={tenantNationalityFilter} onChange={e=>setTenantNationalityFilter(e.target.value)}><option value="">All nationalities</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>String(t.raw.Nationality??t.raw.Country??"")).filter(Boolean))].map(value=><option key={value}>{value}</option>)}</select>
+            <select aria-label="Filter lease status" className={inputClass} value={tenantLeaseStatusFilter} onChange={e=>setTenantLeaseStatusFilter(e.target.value)}><option value="">All lease statuses</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>String(t.raw.ContractStatus??t.raw.LeaseStatus??"")).filter(Boolean))].map(value=><option key={value}>{value}</option>)}</select>
+            <select aria-label="Filter occupancy" className={inputClass} value={tenantOccupancyFilter} onChange={e=>setTenantOccupancyFilter(e.target.value)}><option value="">All occupancy</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>String(t.raw.OccupancyStatus??t.raw.UnitStatus??(t.status.toLowerCase()==="active"?"Occupied":"Available"))))].map(value=><option key={value}>{value}</option>)}</select>
+            <select aria-label="Filter payment status" className={inputClass} value={tenantPaymentFilter} onChange={e=>setTenantPaymentFilter(e.target.value)}><option value="">All payment statuses</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>String(t.raw.PaymentStatus??t.raw.RentStatus??"")).filter(Boolean))].map(value=><option key={value}>{value}</option>)}</select>
+            <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" checked={tenantRenewalFilter} onChange={e=>setTenantRenewalFilter(e.target.checked)}/> Renewal due in 90 days</label>
+            <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" checked={tenantExpiredIdFilter} onChange={e=>setTenantExpiredIdFilter(e.target.checked)}/> Expired ID</label>
+          </div>
+          {loading ? <p className="p-5 text-sm text-slate-500">Loading tenantsâ€¦</p> : <DataTable data={filteredTenants.map(t=>({...t,tenantId:String(t.id),phone:String(t.raw.Phone||t.raw.ContactNo||t.raw.ContactNumber||""),email:String(t.raw.Email||t.raw.ContactEmail||t.raw.TenantEmail||""),leaseEnd:String(t.raw.ContractEndDate||t.raw.EndDate||"").slice(0,10)}))} columns={[{key:"tenantId",label:"Tenant ID"},{key:"name",label:"Tenant Name",render:(val,row)=>(<button className="font-semibold text-sky-700 hover:underline" onClick={()=>openTenant(row)}>{val}</button>)},{key:"type",label:"Tenant Type"},{key:"status",label:"Tenant Status",render:(val)=>(<span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${val === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{val}</span>)},{key:"floor",label:"Floor"},{key:"unit",label:"Unit"},{key:"phone",label:"Phone"},{key:"email",label:"Email"},{key:"leaseEnd",label:"Lease end date"}]} pageSize={25} emptyMessage="No tenants found" onRowClick={(row)=>openTenant(row)}/> }
         </div>
       </> : <>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><button onClick={() => setSelectedTenant(null)} className="mb-2 text-sm font-semibold text-sky-700 hover:underline">â† Back to tenants</button><h1 className="text-2xl font-bold text-slate-900">{selectedTenant.name}</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} / {selectedTenant.floor} / Unit {selectedTenant.unit}</p></div><div className="flex gap-2"><Button tone="light" onClick={() => { setSelectedTenant(null); }}>Close</Button><Button onClick={saveAll}>Save changes</Button></div></div>
@@ -818,6 +873,13 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="Closure date *" type="date" value={closeOutDate} onChange={setCloseOutDate} required />
               <Field label="Closure reason *" value={closeOutReason} onChange={setCloseOutReason} required placeholder="Enter reason for close-out" />
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Button tone="light" onClick={calculateSettlement}>Calculate settlement</Button>
+              {settlementPreview && <div role="status" className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                Deposits held: <strong>{form.currency} {settlementPreview.deposits.toFixed(2)}</strong> · Outstanding rent/charges: <strong>{form.currency} {settlementPreview.outstanding.toFixed(2)}</strong> · Final lines: <strong>{form.currency} {settlementPreview.finalLines.toFixed(2)}</strong> · Estimated refundable balance: <strong>{form.currency} {settlementPreview.estimatedNet.toFixed(2)}</strong>
+                <div className="mt-1 text-xs text-slate-500">Estimate from saved schedule payments and entered final lines. Record and settle each final transaction before completing close-out.</div>
+              </div>}
             </div>
             <div className="mt-4">
               <div className="mb-3 flex items-center justify-between">

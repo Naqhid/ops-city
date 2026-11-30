@@ -224,6 +224,34 @@ router.get('/leases/:entityType', async (req, res, next) => { try {
   res.json({data: rows});
 } catch (e) { next(e); } });
 
+router.get('/tenant-directory', requireAccess('tenants', 'view'), async (req, res, next) => { try {
+  const ownScope = scope(req);
+  const [rows] = await pool.query(`SELECT t.*,u.UnitName,u.UnitCode,f.FloorName,f.FloorCode,
+      lease.LeaseID,lease.Status ContractStatus,lease.StartDate ContractStartDate,lease.EndDate ContractEndDate,lease.RenewalDate,
+      COALESCE(schedule.OutstandingBalance,0) OutstandingBalance,
+      CASE WHEN schedule.LeaseID IS NULL THEN 'No schedule'
+           WHEN schedule.OutstandingBalance = 0 THEN 'Paid'
+           WHEN schedule.PaidAmount > 0 THEN 'Partially Paid'
+           WHEN schedule.OverdueBalance > 0 THEN 'Overdue'
+           ELSE 'Pending' END PaymentStatus
+    FROM Tenant t
+    LEFT JOIN Unit u ON u.UnitID=t.UnitID
+    LEFT JOIN Floor f ON f.FloorID=COALESCE(t.FloorID,u.Floor_FloorID)
+    LEFT JOIN PropertyLease lease ON lease.LeaseID=(
+      SELECT latest.LeaseID FROM PropertyLease latest WHERE latest.EntityType='tenant' AND latest.TenantID=t.TenantID
+      ORDER BY latest.Version DESC,latest.LeaseID DESC LIMIT 1
+    )
+    LEFT JOIN (
+      SELECT s.LeaseID,SUM(GREATEST(s.Balance,0)) OutstandingBalance,
+        SUM(s.PaidAmount) PaidAmount,
+        SUM(CASE WHEN s.Balance>0 AND s.DueDate<CURRENT_DATE THEN s.Balance ELSE 0 END) OverdueBalance
+      FROM LeaseSchedule s WHERE s.Status NOT IN ('Waived','Cancelled') GROUP BY s.LeaseID
+    ) schedule ON schedule.LeaseID=lease.LeaseID
+    WHERE 1=1${ownScope.sql ? ' AND t.OrganizationID=?' : ''}
+    ORDER BY t.Name,t.TenantID`, ownScope.params);
+  res.json({data: rows});
+} catch (e) { next(e); } });
+
 router.post('/leases/:entityType', requireWriteAccess, async (req, res, next) => { try {
   const area = entityAreas[req.params.entityType];
   if (!area) throw bad('Lease type must be building or tenant');

@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Pencil, Plus, Trash2, X } from 'lucide-react'
 import { apiRequest } from '../lib/api'
-import { TableWrap, TableHead, Th } from '../shared'
+import { DataTable, TableWrap, TableHead, Th } from '../shared'
 
 export type AuthUser = { id: number | string; email: string; username: string; name: string; role: string; roles?: string[]; organizationId?: number | null; organizationName?: string | null; permissions?: string[] }
 
 type Org = { OrganizationID: number; Name: string; OrgCode?: string; City?: string; Country?: string; Phone?: string; Email?: string; Status?: number; Currency?: string; PayFreq?: string; AddLine1?: string; AddLine2?: string; Pin?: string; Website?: string; pContactName?: string; pContactEmail?: string; pContactPhone?: string; sContactName?: string; sContactEmail?: string; sContactPhone?: string; NoOfSubsYears?: number; SubAmount?: number; StartDateSubsc?: string; EndDateSubsc?: string; SubscRenewDate?: string; SubscStatus?: string; ArchiveReason?: string; Comments?: string }
-type Role = { id: number; name: string; description: string | null; is_system: number; is_active: number; assigned_users?: number; permission_count?: number }
+type Role = { id: number; name: string; description: string | null; is_system: number; is_active: number; assigned_users?: number; permission_count?: number; last_updated_at?: string | null; last_updated_by?: string | null }
 type User = { id: number; email: string; username: string; display_name: string | null; role: string; roles: string[]; organization_id: number | null; is_active: number }
 
 const master = {
@@ -22,12 +22,12 @@ function useList<T>(resource: string) {
   return { rows, error, setError, loading, reload }
 }
 
-function Modal({ title, onClose, onSave, saving, error, children }: { title: string; onClose: () => void; onSave: () => void; saving: boolean; error: string; children: React.ReactNode }) {
+function Modal({ title, onClose, onSave, saving, error, children, disabled = false }: { title: string; onClose: () => void; onSave: () => void; saving: boolean; error: string; children: React.ReactNode; disabled?: boolean }) {
   return <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
     <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={{ width: 'min(640px,100%)', maxHeight: '90vh', overflow: 'auto' }}>
       <div className="modal-head"><h2>{title}</h2><button type="button" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
       <div className="modal-body" style={{ display: 'grid', gap: 12 }}>{error && <div role="alert" style={{ color: '#b91c1c', fontSize: 14 }}>{error}</div>}{children}</div>
-      <div className="modal-foot"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button type="button" className="primary-btn" onClick={onSave} disabled={saving}>{saving ? 'Savingâ€¦' : 'Save'}</button></div>
+      <div className="modal-foot"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button type="button" className="primary-btn" onClick={onSave} disabled={saving || disabled}>{saving ? 'Saving…' : 'Save'}</button></div>
     </div></div>
 }
 function Input({ label, value, onChange, type = 'text', disabled = false, required = false }: { label: string; value: string | number | null | undefined; onChange?: (v: string) => void; type?: string; disabled?: boolean; required?: boolean }) {
@@ -41,9 +41,9 @@ function Select({ label, value, onChange, options, disabled = false }: { label: 
 const Head = ({ title, onAdd, addLabel }: { title: string; onAdd?: () => void; addLabel: string }) =>
   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}><h2 style={{ color: '#b91c1c', fontSize: 17, fontWeight: 600, margin: 0 }}>{title}</h2>{onAdd && <button className="primary-btn" onClick={onAdd}><Plus size={15} /> {addLabel}</button>}</div>
 
-function useSave(resource: string, close: () => void, reload: () => void) {
+function useSave(resource: string, close: () => void, reload: () => void, onSuccess?: (message: string) => void) {
   const [saving, setSaving] = useState(false); const [error, setError] = useState('')
-  const run = async (id: number | null, body: unknown) => { setSaving(true); setError(''); try { await master.save(resource, id, body); close(); reload() } catch (e) { setError(e instanceof Error ? e.message : 'Could not save') } finally { setSaving(false) } }
+  const run = async (id: number | null, body: unknown) => { setSaving(true); setError(''); try { await master.save(resource, id, body); close(); reload(); onSuccess?.(`${resource.slice(0, -1)} saved successfully.`) } catch (e) { setError(e instanceof Error ? e.message : 'Could not save') } finally { setSaving(false) } }
   return { saving, error, run }
 }
 async function confirmDelete(resource: string, id: number, what: string, setError: (m: string) => void, reload: () => void) {
@@ -64,32 +64,47 @@ export function OrganizationsPage({ currentUser, onViewProfile, editRequested, o
   useEffect(() => { if (editRequested) { setEdit(editRequested); onEditRequestHandled?.() } }, [editRequested, onEditRequestHandled])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
-  const save = useSave('organizations', () => setEdit(null), reload)
+  const [countryFilter, setCountryFilter] = useState('')
+  const [cityFilter, setCityFilter] = useState('')
+  const [currencyFilter, setCurrencyFilter] = useState('')
+  const [subscriptionFilter, setSubscriptionFilter] = useState('')
+  const [renewalFrom, setRenewalFrom] = useState('')
+  const [renewalTo, setRenewalTo] = useState('')
+  const [notice, setNotice] = useState('')
+  const save = useSave('organizations', () => setEdit(null), reload, setNotice)
   const set = (k: keyof Org) => (v: string) => setEdit(e => ({ ...e, [k]: v }))
   const filtered = rows.filter(org => `${org.OrgCode ?? ''} ${org.Name} ${org.AddLine1 ?? ''} ${org.City ?? ''} ${org.Country ?? ''} ${org.Phone ?? ''} ${org.Email ?? ''}`.toLowerCase().includes(search.toLowerCase()))
     .filter(org => statusFilter === '' || String(org.Status ?? 1) === statusFilter)
+    .filter(org => !countryFilter || org.Country === countryFilter)
+    .filter(org => !cityFilter || org.City === cityFilter)
+    .filter(org => !currencyFilter || org.Currency === currencyFilter)
+    .filter(org => !subscriptionFilter || (org.SubscStatus || 'Active') === subscriptionFilter)
+    .filter(org => !renewalFrom || String(org.SubscRenewDate ?? org.EndDateSubsc ?? '').slice(0, 10) >= renewalFrom)
+    .filter(org => !renewalTo || String(org.SubscRenewDate ?? org.EndDateSubsc ?? '').slice(0, 10) <= renewalTo)
+  const exportFiltered = () => {
+    const cols: (keyof Org)[] = ['OrgCode', 'Name', 'AddLine1', 'City', 'Country', 'Phone', 'Email', 'Currency', 'Status', 'SubscStatus', 'EndDateSubsc']
+    const quote = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const csv = [cols.map(quote).join(','), ...filtered.map(org => cols.map(key => quote(org[key])).join(','))].join('\r\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a'); link.href = url; link.download = 'organizations.csv'; link.click(); URL.revokeObjectURL(url)
+  }
   const archive = async (org: Org) => {
     const nextStatus = org.Status === 2 ? 1 : 2
     const label = nextStatus === 2 ? 'archive' : 'restore'
     if (!window.confirm(`${label[0].toUpperCase()}${label.slice(1)} ${org.Name}?`)) return
     const reason = nextStatus === 2 ? window.prompt(`Why are you archiving ${org.Name}?`)?.trim() : ''
     if (nextStatus === 2 && !reason) return
-    try { await master.save('organizations', org.OrganizationID, { Status: nextStatus, ArchiveReason: reason }); reload() }
+    try { await master.save('organizations', org.OrganizationID, { Status: nextStatus, ArchiveReason: reason }); setNotice(`${org.Name} ${label}d successfully.`); reload() }
     catch (e) { setError(e instanceof Error ? e.message : `Could not ${label} organization`) }
   }
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
     <Head title="Manage Organizations" addLabel="New Organization" onAdd={isAdmin ? () => setEdit({ Status: 1 }) : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
-    <div className="toolbar"><label className="search"><input aria-label="Search organizations" placeholder="Search code, name, address, city, country, phone, or email" value={search} onChange={e => setSearch(e.target.value)} /></label><Select label="Status" value={statusFilter} onChange={setStatusFilter} options={[['', 'All statuses'], ['1', 'Active'], ['0', 'Inactive'], ['2', 'Archived']]} /><button className="secondary-btn" onClick={reload}>Refresh</button></div>
-    <TableWrap><TableHead><Th>Code</Th><Th>Name</Th><Th>Address</Th><Th>City / Country</Th><Th>Phone / Email</Th><Th>Currency</Th><Th>Subscription end</Th><Th>Status</Th><Th>Action</Th></TableHead>
-      <tbody>{filtered.map(o => <tr key={o.OrganizationID}><td>{o.OrgCode}</td><td>{o.Name}</td><td>{o.AddLine1}</td><td>{[o.City, o.Country].filter(Boolean).join(' / ')}</td><td>{[o.Phone, o.Email].filter(Boolean).join(' / ')}</td><td>{o.Currency}</td><td>{o.EndDateSubsc?.slice(0, 10) ?? '—'}</td><td>{o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active'}</td>
-        <td style={{ whiteSpace: 'nowrap' }}>
-          {onViewProfile && <button className="edit-btn" onClick={() => onViewProfile(o.OrganizationID)}>View</button>}
-          {isAdmin && <><button className="edit-btn" onClick={() => setEdit(o)}><Pencil size={14} /> Edit</button> <button className="edit-btn" onClick={() => void archive(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button> <button className="edit-btn" onClick={() => confirmDelete('organizations', o.OrganizationID, o.Name, setError, reload)}><Trash2 size={14} /> Delete permanently</button></>}
-        </td></tr>)}
-        {!filtered.length && <tr><td colSpan={9}>{loading ? 'Loading…' : 'No organizations found.'}</td></tr>}</tbody></TableWrap>
+    {notice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{notice}</div>}
+    <div className="toolbar"><label className="search"><input aria-label="Search organizations" placeholder="Search code, name, address, city, country, phone, or email" value={search} onChange={e => setSearch(e.target.value)} /></label><Select label="Status" value={statusFilter} onChange={setStatusFilter} options={[["", "All statuses"], ["1", "Active"], ["0", "Inactive"], ["2", "Archived"]]} /><Select label="Country" value={countryFilter} onChange={setCountryFilter} options={[ ["", "All countries"], ...Array.from(new Set(rows.map(o => o.Country).filter(Boolean))).sort().map<[string, string]>(v => [v!, v!]) ]} /><Select label="City" value={cityFilter} onChange={setCityFilter} options={[ ["", "All cities"], ...Array.from(new Set(rows.map(o => o.City).filter(Boolean))).sort().map<[string, string]>(v => [v!, v!]) ]} /><Select label="Currency" value={currencyFilter} onChange={setCurrencyFilter} options={[ ["", "All currencies"], ...Array.from(new Set(rows.map(o => o.Currency).filter(Boolean))).sort().map<[string, string]>(v => [v!, v!]) ]} /><Select label="Subscription" value={subscriptionFilter} onChange={setSubscriptionFilter} options={[ ["", "All subscription statuses"], ...["Active", "Due soon", "Expired", "Cancelled"].map<[string, string]>(v => [v, v]) ]} /><Input label="Renewal from" type="date" value={renewalFrom} onChange={setRenewalFrom} /><Input label="Renewal to" type="date" value={renewalTo} onChange={setRenewalTo} /><button className="secondary-btn" onClick={exportFiltered}>Export</button><button className="secondary-btn" onClick={reload}>Refresh</button></div>
+    <DataTable data={filtered.map(o => ({ ...o, cityCountry: [o.City, o.Country].filter(Boolean).join(' / '), phoneEmail: [o.Phone, o.Email].filter(Boolean).join(' / '), statusLabel: o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active' }))} columns={[{key:'OrgCode',label:'Code'},{key:'Name',label:'Name'},{key:'AddLine1',label:'Address'},{key:'cityCountry',label:'City / Country'},{key:'phoneEmail',label:'Phone / Email'},{key:'Currency',label:'Currency'},{key:'EndDateSubsc',label:'Subscription end',render:v=>v?.slice(0,10) ?? '—'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,o)=><div style={{whiteSpace:'nowrap'}}>{onViewProfile && <button className="edit-btn" onClick={() => onViewProfile(o.OrganizationID)}>View</button>}{isAdmin && <><button className="edit-btn" onClick={() => setEdit(o)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={() => void archive(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button><button className="edit-btn" onClick={() => confirmDelete('organizations', o.OrganizationID, o.Name, setError, reload)}><Trash2 size={14}/> Delete permanently</button></>}</div>}] } pageSize={25} emptyMessage={loading ? 'Loading organizations…' : 'No organizations match these filters.'}/>
   </section>
-    {edit && <Modal title={edit.OrganizationID ? 'Edit Organization' : 'New Organization'} onClose={() => setEdit(null)} saving={save.saving} error={save.error} onSave={() => save.run(edit.OrganizationID ?? null, edit)}>
+    {edit && <Modal title={edit.OrganizationID ? 'Edit Organization' : 'New Organization'} onClose={() => setEdit(null)} saving={save.saving} disabled={!edit.Name?.trim() || !edit.AddLine1?.trim() || !edit.City?.trim() || !edit.Country?.trim() || !edit.Currency?.trim() || !edit.Phone?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(edit.Email || '')} error={save.error} onSave={() => save.run(edit.OrganizationID ?? null, edit)}>
       <Input label="Name" required value={edit.Name} onChange={set('Name')} /><Input label="Organization code" value={edit.OrgCode} onChange={set('OrgCode')} />
       <Input label="Address line 1" required value={edit.AddLine1} onChange={set('AddLine1')} /><Input label="Address line 2" value={edit.AddLine2} onChange={set('AddLine2')} />
       <Input label="Postal / PIN code" value={edit.Pin} onChange={set('Pin')} /><Input label="City" required value={edit.City} onChange={set('City')} /><Input label="Country" required value={edit.Country} onChange={set('Country')} />
@@ -135,7 +150,7 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
   const [search, setSearch] = useState('')
   const [assignedUsers, setAssignedUsers] = useState<{role: string; users: User[]; loading: boolean; error: string} | null>(null)
   const [viewingRole, setViewingRole] = useState<{role: Role; permissions: string[]; loading: boolean; error: string} | null>(null)
-  const visible = rows.filter(role => `${role.name} ${role.description ?? ''}`.toLowerCase().includes(search.toLowerCase()))
+  const visible = rows.filter(role => `${role.id} ${role.name} ${role.description ?? ''}`.toLowerCase().includes(search.toLowerCase()))
   const openNew = () => { setEdit({ is_active: 1 }); setSelectedPermissions([]); setRoleError(''); setRoleNotice('') }
   const openEdit = async (role: Role, duplicate = false) => {
     setRoleError('')
@@ -197,13 +212,10 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
     <Head title="Manage Roles" addLabel="New Role" onAdd={isAdmin ? openNew : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
     {roleNotice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{roleNotice}</div>}
-    <div className="toolbar"><label className="search"><input aria-label="Search roles" placeholder="Search role name or identifier" value={search} onChange={e => setSearch(e.target.value)} /></label><button className="secondary-btn" onClick={reload}>Refresh</button></div>
-    <TableWrap><TableHead><Th>Role</Th><Th>Description</Th><Th>Assigned users</Th><Th>Permissions</Th><Th>Type</Th><Th>Status</Th><Th>Actions</Th></TableHead>
-      <tbody>{visible.map(r => <tr key={r.id}><td>{r.name}</td><td>{r.description}</td><td>{r.assigned_users ?? 0}</td><td>{r.permission_count ?? 0}</td><td>{r.is_system ? 'System' : 'Custom'}</td><td>{r.is_active ? 'Active' : 'Archived'}</td>
-        <td style={{ whiteSpace: "nowrap" }}><button className="edit-btn" onClick={() => void viewRole(r)}>View</button>{isAdmin && <><button className="edit-btn" onClick={() => void viewAssignedUsers(r)}>View assigned users</button>{!r.is_system && <><button className="edit-btn" onClick={() => void openEdit(r)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={() => void openEdit(r, true)}>Duplicate</button><button className="edit-btn" onClick={() => master.save("roles", r.id, { is_active: r.is_active ? 0 : 1 }).then(reload).catch(e => setError(e.message))}>{r.is_active ? "Archive" : "Restore"}</button>{Number(r.assigned_users ?? 0) === 0 && <button className="edit-btn" onClick={() => confirmDelete("roles", r.id, r.name, setError, reload)}><Trash2 size={14}/> Delete permanently</button>}</>}</>}</td></tr>)}
-        {!visible.length && <tr><td colSpan={7}>{loading ? 'Loadingâ€¦' : 'No roles found.'}</td></tr>}</tbody></TableWrap>
+    <div className="toolbar"><label className="search"><input aria-label="Search roles" placeholder="Search role name or identifier" value={search} onChange={e => setSearch(e.target.value)} /></label><button className="secondary-btn" onClick={() => setSearch('')} disabled={!search}>Clear</button><button className="secondary-btn" onClick={reload}>Refresh</button></div>
+    <DataTable data={visible.map(role => ({ ...role, identifier: String(role.id), statusLabel: role.is_active ? 'Active' : 'Archived', typeLabel: role.is_system ? 'System' : 'Custom' }))} columns={[{key:'name',label:'Role name'},{key:'identifier',label:'Role identifier'},{key:'assigned_users',label:'Assigned users'},{key:'permission_count',label:'Permissions'},{key:'last_updated_at',label:'Last updated',render:v=>v?String(v).slice(0,10):'—'},{key:'last_updated_by',label:'Last updated by'},{key:'typeLabel',label:'Type'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,r)=><div style={{whiteSpace:'nowrap'}}><button className="edit-btn" onClick={()=>void viewRole(r)}>View</button>{isAdmin && <><button className="edit-btn" onClick={()=>void viewAssignedUsers(r)}>View assigned users</button>{!r.is_system && <><button className="edit-btn" onClick={()=>void openEdit(r)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={()=>void openEdit(r,true)}>Duplicate</button><button className="edit-btn" onClick={()=>master.save('roles',r.id,{is_active:r.is_active?0:1}).then(()=>{setRoleNotice(`Role ${r.is_active?'archived':'restored'} successfully.`);reload()}).catch(e=>setError(e.message))}>{r.is_active?'Archive':'Restore'}</button>{Number(r.assigned_users??0)===0&&<button className="edit-btn" onClick={()=>confirmDelete('roles',r.id,r.name,setError,reload)}><Trash2 size={14}/> Delete permanently</button>}</>}</>}</div>}] } pageSize={25} emptyMessage={loading?'Loading roles…':'No roles match your search.'}/>
   </section>
-    {edit && <Modal title={edit.id ? 'Edit Role' : 'New Role'} onClose={() => setEdit(null)} saving={saving || permissionLoading} error={roleError} onSave={saveRole}>
+    {edit && <Modal title={edit.id ? 'Edit Role' : 'New Role'} onClose={() => setEdit(null)} saving={saving || permissionLoading} disabled={!edit.name?.trim() || selectedPermissions.length === 0} error={roleError} onSave={saveRole}>
       <Input label="Role name (lowercase, underscores)" required value={edit.name} onChange={setRoleField('name')} /><Input label="Description" value={edit.description} onChange={setRoleField('description')} />
       {edit.id && <Select label="Status" value={edit.is_active ?? 1} onChange={value => setEdit(current => ({ ...current, is_active: Number(value) }))} options={[[1, 'Active'], [0, 'Archived']]} />}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}><button type="button" className="secondary-btn" onClick={() => setSelectedPermissions(permissionGroups.flatMap(([, permissions]) => permissions))}>Select all</button><button type="button" className="secondary-btn" onClick={() => setSelectedPermissions([])}>Clear all</button></div>
@@ -223,7 +235,9 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
   const isAdmin = currentUser?.role === 'admin' || currentUser?.roles?.includes('admin') === true
   const users = useList<User>('users'); const roles = useList<Role>('roles'); const orgs = useList<Org>('organizations')
   const [edit, setEdit] = useState<(Partial<User> & { password?: string }) | null>(null)
-  const save = useSave('users', () => setEdit(null), users.reload)
+  const [statusFilter, setStatusFilter] = useState('')
+  const [notice, setNotice] = useState('')
+  const save = useSave('users', () => setEdit(null), users.reload, setNotice)
   const orgName = (id: number | null) => orgs.rows.find(o => o.OrganizationID === id)?.Name ?? (id ? `#${id}` : 'â€”')
   const roleOptions: [string, string][] = roles.rows.filter(r => r.is_active && (isAdmin || r.name !== 'admin')).map(r => [r.name, r.name])
   const set = (k: keyof User | 'password') => (v: string) => setEdit(e => ({ ...e, [k]: v }))
@@ -240,18 +254,18 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
   const toggleUserStatus = async (user: User) => {
     const active = !user.is_active
     if (!window.confirm(`${active ? 'Activate' : 'Deactivate'} ${user.display_name || user.email}?`)) return
-    try { await master.save('users', user.id, { is_active: active ? 1 : 0 }); users.reload() }
+    try { await master.save('users', user.id, { is_active: active ? 1 : 0 }); setNotice(`${user.display_name || user.email} ${active ? 'activated' : 'deactivated'} successfully.`); users.reload() }
     catch (e) { users.setError(e instanceof Error ? e.message : 'Could not change user status') }
   }
+  const visibleUsers = users.rows.filter(user => !statusFilter || String(user.is_active) === statusFilter).map(user => ({...user, organizationLabel: orgName(user.organization_id)}))
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
     <Head title="Manage Users" addLabel="New User" onAdd={startNew} />
     {(users.error || roles.error) && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{users.error || roles.error}</div>}
-    <TableWrap><TableHead><Th>Name</Th><Th>Email</Th><Th>Username</Th><Th>Organization</Th><Th>Roles</Th><Th>Status</Th><Th>Action</Th></TableHead>
-      <tbody>{users.rows.map(u => <tr key={u.id}><td>{u.display_name}</td><td>{u.email}</td><td>{u.username}</td><td>{orgName(u.organization_id)}</td><td>{(u.roles?.length ? u.roles : [u.role]).join(', ')}</td><td>{u.is_active ? 'Active' : 'Inactive'}</td>
-        <td style={{ whiteSpace: 'nowrap' }}><button className="edit-btn" onClick={() => setEdit({ ...u, password: '' })}><Pencil size={14} /> Edit</button>{String(u.id) !== String(currentUser?.id) && <> <button className="edit-btn" onClick={() => void toggleUserStatus(u)}>{u.is_active ? 'Deactivate' : 'Activate'}</button></>}</td></tr>)}
-        {!users.rows.length && <tr><td colSpan={7}>{users.loading ? 'Loadingâ€¦' : 'No users found.'}</td></tr>}</tbody></TableWrap>
+    {notice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{notice}</div>}
+    <div className="toolbar"><Select label="Status" value={statusFilter} onChange={setStatusFilter} options={[["", "All statuses"], ["1", "Active"], ["0", "Inactive"]]} /><button className="secondary-btn" onClick={users.reload} disabled={users.loading}>Refresh</button></div>
+    {users.loading ? <p>Loading users…</p> : users.rows.length === 0 ? <p>No users found.</p> : <DataTable data={visibleUsers} columns={[{key:"display_name",label:"Name",render:(_,u)=><>{u.display_name||u.username}</>},{key:"email",label:"Email"},{key:"username",label:"Username"},{key:"organizationLabel",label:"Organization"},{key:"roles",label:"Roles",render:(_,u)=>(u.roles?.length?u.roles:[u.role]).join(", ")},{key:"is_active",label:"Status",render:(_,u)=>u.is_active?"Active":"Inactive"},{key:"actions",label:"Actions",sortable:false,render:(_,u)=><div style={{whiteSpace:"nowrap"}}><button className="edit-btn" onClick={()=>setEdit({...u,password:""})}><Pencil size={14}/> Edit</button>{String(u.id)!==String(currentUser?.id)&&<> <button className="edit-btn" onClick={()=>void toggleUserStatus(u)}>{u.is_active?"Deactivate":"Activate"}</button></>}</div>}]} pageSize={25} emptyMessage="No users match these filters."/>}
   </section>
-    {edit && <Modal title={edit.id ? 'Edit User' : 'New User'} onClose={() => setEdit(null)} saving={save.saving} error={save.error} onSave={() => save.run(edit.id ?? null, { ...edit, roles: edit.roles ?? (edit.role ? [edit.role] : []), role: edit.roles?.includes('admin') ? 'admin' : edit.roles?.[0] ?? edit.role, password: edit.password || undefined })}>
+    {edit && <Modal title={edit.id ? 'Edit User' : 'New User'} onClose={() => setEdit(null)} saving={save.saving} disabled={!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(edit.email || '') || (!edit.id && (edit.password ?? '').length < 8) || !((edit.roles ?? (edit.role ? [edit.role] : [])).length)} error={save.error} onSave={() => save.run(edit.id ?? null, { ...edit, roles: edit.roles ?? (edit.role ? [edit.role] : []), role: edit.roles?.includes('admin') ? 'admin' : edit.roles?.[0] ?? edit.role, password: edit.password || undefined })}>
       <Input label="Display name" value={edit.display_name} onChange={set('display_name')} /><Input label="Email" required type="email" value={edit.email} onChange={set('email')} /><Input label="Username (defaults to email)" value={edit.username} onChange={set('username')} />
       <Input label={edit.id ? 'New password (leave blank to keep)' : 'Password (min 8 characters)'} required={!edit.id} type="password" value={edit.password} onChange={set('password')} />
       <fieldset style={{ border: '1px solid #d5deea', borderRadius: 8, padding: 12 }}>
