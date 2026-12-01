@@ -34,7 +34,7 @@ async function loadFile(req, id) {
 router.get('/building-profiles', requirePermission('buildings.view'), async (req, res, next) => { try {
   const own = isPlatformAdmin(req.user) ? '' : 'WHERE b.Organization_OrganizationID = ?';
   const params = isPlatformAdmin(req.user) ? [] : [req.user.organizationId];
-  const [rows] = await pool.query(`SELECT b.*,d.BuildingType ProfileBuildingType,d.OperationalStatus ProfileOperationalStatus,d.OwnershipType,d.OwnerID,o.OwnerName,
+  const [rows] = await pool.query(`SELECT b.*,d.BuildingType ProfileBuildingType,d.OperationalStatus ProfileOperationalStatus,d.OwnershipType,d.OwnerID,o.Name OwnerName,
     d.CurrentValue,d.ValueCurrency,d.ValuationDate,d.ElectricityResponsibility,d.WaterResponsibility,d.UtilitiesPaidBy,d.BuildingNumber,d.ZoneNumber,d.StreetNumber,d.ConstructionBlock,d.ConstructionSite,d.AreaUnit,
     (SELECT COUNT(*) FROM Floor f WHERE f.Building_BuildingID=b.BuildingID) FloorCount,
     (SELECT p.EndDate FROM PropertyLease p WHERE p.BuildingID=b.BuildingID AND p.EntityType='building' AND p.Status IN ('Active','Draft') ORDER BY p.Version DESC LIMIT 1) OwnerLeaseEndDate,
