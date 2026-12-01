@@ -688,7 +688,7 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
         )}
 
         {/* ── Footer navigation ─────────────────────────────────────────── */}
-        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-lg">
+        <div className="fixed bottom-4 left-[258px] right-4 z-40 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-300 bg-white px-5 py-4 shadow-[0_-4px_20px_rgba(15,23,42,0.12)] max-sm:left-4">
           <div className="flex gap-2">
             <button
               type="button"
@@ -723,7 +723,7 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
                 type="button"
                 onClick={goNext}
                 disabled={saving}
-                className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+                className="inline-flex min-w-28 items-center justify-center gap-2 rounded-lg border-2 border-blue-700 bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-blue-700 disabled:opacity-50"
               >
                 {saving ? 'Saving…' : 'Next'} <ChevronRight size={16} />
               </button>
