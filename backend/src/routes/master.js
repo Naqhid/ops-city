@@ -121,7 +121,7 @@ router.get('/roles', requireRole('admin', 'org_admin'), requirePermission('roles
        COUNT(DISTINCT ur.user_id) assigned_users,
        (SELECT COUNT(*) FROM app_role_permissions p WHERE p.role_id = r.id) permission_count
      FROM app_roles r LEFT JOIN app_user_roles ur ON ur.role_id = r.id
-     LEFT JOIN (SELECT EntityID,MAX(ActivityID) ActivityID FROM ActivityLog WHERE EntityType='roles' GROUP BY EntityID) latest ON latest.EntityID=CAST(r.id AS CHAR)
+     LEFT JOIN (SELECT EntityID,MAX(ActivityID) ActivityID FROM ActivityLog WHERE EntityType='roles' GROUP BY EntityID) latest ON latest.EntityID=CAST(r.id AS CHAR) COLLATE utf8mb4_unicode_ci
      LEFT JOIN ActivityLog a ON a.ActivityID=latest.ActivityID
      GROUP BY r.id ORDER BY r.id`
   );
