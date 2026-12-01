@@ -1,7 +1,7 @@
 // API Client for CityApp Frontend
 // Connects to backend API at /api/{resource}
 
-const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:4000/api').replace(/\/$/, '');
+const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
 
 import { notifyIfUnauthorized } from '../lib/api';
 
