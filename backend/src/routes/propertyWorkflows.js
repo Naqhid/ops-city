@@ -226,7 +226,7 @@ router.get('/leases/:entityType', async (req, res, next) => { try {
 
 router.get('/tenant-directory', requireAccess('tenants', 'view'), async (req, res, next) => { try {
   const ownScope = scope(req);
-  const [rows] = await pool.query(`SELECT t.*,u.UnitName,u.UnitCode,f.FloorName,f.FloorCode,
+  const [rows] = await pool.query(`SELECT t.*,u.UnitName,u.UnitCode,f.FloorName,f.FlCode FloorCode,
       lease.LeaseID,lease.Status ContractStatus,lease.StartDate ContractStartDate,lease.EndDate ContractEndDate,lease.RenewalDate,
       COALESCE(schedule.OutstandingBalance,0) OutstandingBalance,
       CASE WHEN schedule.LeaseID IS NULL THEN 'No schedule'
