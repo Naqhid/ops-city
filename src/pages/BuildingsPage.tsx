@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Building2, Check, CloudUpload, FileText, Home, Image as ImageIcon, Landmark, Plus, Trash2, Pencil, Eye, X, RefreshCw, Download } from 'lucide-react'
 import { createResource, updateResource, deleteResource, listAll, apiRequest, apiUpload, apiBlob, ApiError } from '../lib/api'
 import { PageHeader, DataTable, Status } from '../shared'
+import { showToast } from '../lib/toasts'
 
 type Unit={dbId?:number; name:string; type:string; bedrooms:string; bathrooms:string; hall:string; kitchen:string; balcony:string; furnish:string; electricity:string; water:string; privParking:string; area:string; status:string; comments:string}
 type Floor={dbId?:number; name:string; area:string; constructed:string; common:string; description:string; units:Unit[]}
@@ -147,11 +148,11 @@ export function BuildingsPage({query,setQuery,onCreate,onEdit,initialCreate=fals
  const removeFloor=async(fi:number)=>{
   const f=selected!.floorPlan[fi];const hasUnits=f.units.some(u=>u.dbId||u.name.trim())
   if(!f.dbId){if(hasUnits&&!confirm('All the units under this floor will also be deleted permanently. Confirm to continue with the deletion.'))return;dropFloorLocal(fi);return}
-  try{await apiRequest(`/floors/${f.dbId}/safe`,{method:'DELETE'});dropFloorLocal(fi)}
+  try{await apiRequest(`/floors/${f.dbId}/safe`,{method:'DELETE'},{notify:false});dropFloorLocal(fi);showToast('Floor deleted successfully.')}
   catch(e:any){const code=e instanceof ApiError?e.body?.code:''
-   if(code==='TENANTS_OCCUPIED'){alert('Floor cannot be deleted because tenants are occupied in the floor units')}
-   else if(code==='CONFIRM_REQUIRED'){if(confirm('All the units under this floor will also be deleted permanently. Confirm to continue with the deletion.')){try{await apiRequest(`/floors/${f.dbId}/safe?confirm=1`,{method:'DELETE'});dropFloorLocal(fi)}catch(e2:any){setMessage(`Delete failed: ${e2.message}`)}}}
-   else setMessage(`Delete failed: ${e.message}`)}
+   if(code==='TENANTS_OCCUPIED'){showToast('Floor cannot be deleted because tenants are occupied in the floor units.','error')}
+   else if(code==='CONFIRM_REQUIRED'){if(confirm('All the units under this floor will also be deleted permanently. Confirm to continue with the deletion.')){try{await apiRequest(`/floors/${f.dbId}/safe?confirm=1`,{method:'DELETE'},{notify:false});dropFloorLocal(fi);showToast('Floor and its units deleted successfully.')}catch(e2:any){showToast(`Delete failed: ${e2.message}`,'error')}}}
+   else showToast(`Delete failed: ${e.message}`,'error')}
  }
 
  const removeUnit=async(fi:number,ui:number)=>{

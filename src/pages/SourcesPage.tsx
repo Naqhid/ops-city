@@ -5,10 +5,10 @@ import { PageHeader, TableWrap, TableHead, Th, Field } from '../shared'
 
 type SourceRow = { id?: number; code: string; description: string; status: string; date: string }
 
-function SourceSection({ title, prefix, onEdit }: { title: string; prefix: 'CR' | 'DR'; onEdit: (row: SourceRow) => void }) {
+function SourceSection({ title, prefix, onEdit, refreshKey }: { title: string; prefix: 'CR' | 'DR'; onEdit: (row: SourceRow) => void; refreshKey: number }) {
   const [rows, setRows] = useState<SourceRow[]>([])
   const [apiMessage, setApiMessage] = useState('')
-  useEffect(() => { let live = true; listResource('sources').then(data => { if(!live) return; setRows(data.map((r:any,i:number)=>({id:r.SourceID ? Number(r.SourceID) : undefined,code:String(r.SourceCode ?? r.ItemCode ?? r.SourceID ?? `${prefix}${String(i+1).padStart(6,'0')}`),description:String(r.Description ?? r.SourceName ?? r.Name ?? ''),status:String(r.Status ?? 'Active'),date:String(r.CreatedDate ?? r.Date ?? '')}))); }).catch((e:any)=>{if(live)setApiMessage(`Sources API: ${e.message}`)}); return ()=>{live=false}; }, [prefix])
+  useEffect(() => { let live = true; listResource('sources').then(data => { if(!live) return; setRows(data.map((r:any,i:number)=>({id:r.SourceID ? Number(r.SourceID) : undefined,code:String(r.SourceCode ?? r.ItemCode ?? r.SourceID ?? `${prefix}${String(i+1).padStart(6,'0')}`),description:String(r.Description ?? r.SourceName ?? r.Name ?? ''),status:String(r.Status ?? 'Active'),date:String(r.CreatedDate ?? r.Date ?? '')}))); }).catch((e:any)=>{if(live)setApiMessage(`Sources API: ${e.message}`)}); return ()=>{live=false}; }, [prefix, refreshKey])
   const [description, setDescription] = useState('')
   const [newStatus, setNewStatus] = useState('Active')
   const updateStatus = async (code: string, status: string) => { const row=rows.find(r=>r.code===code); setRows(current => current.map(row => row.code === code ? { ...row, status } : row)); try { if (!row?.id) throw new Error('Database ID missing'); await updateResource('sources', row.id, { Status: status }); } catch(e:any) { setApiMessage(`Could not save source status: ${e.message}`); } }
@@ -46,13 +46,13 @@ function SourceSection({ title, prefix, onEdit }: { title: string; prefix: 'CR' 
   </section>
 }
 
-export function SourcesPage({ onEdit, onAdd }: { onEdit: (r: any) => void; onAdd: () => void }) {
+export function SourcesPage({ onEdit, onAdd, refreshKey = 0 }: { onEdit: (r: any) => void; onAdd: () => void; refreshKey?: number }) {
   return <div className="page-stack">
     <div className="panel" style={{ padding: 24 }}>
       <div style={{ maxWidth: 250 }}><Field label="Organization" type="select" value="Axiom" /></div>
     </div>
-    <SourceSection title="Sources Of Credit" prefix="CR" onEdit={onEdit} />
-    <SourceSection title="Sources Of Debit" prefix="DR" onEdit={onEdit} />
+    <SourceSection title="Sources Of Credit" prefix="CR" onEdit={onEdit} refreshKey={refreshKey} />
+    <SourceSection title="Sources Of Debit" prefix="DR" onEdit={onEdit} refreshKey={refreshKey} />
   </div>
 }
 

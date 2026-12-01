@@ -1,9 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { apiBlob, apiRequest, apiUpload, createResource, listAll, updateResource } from "../lib/api";
+import { apiBlob, apiRequest as apiRequestWithToasts, apiUpload as apiUploadWithToasts, createResource, listAll, updateResource } from "../lib/api";
 import { Download, Eye, Pencil, Trash2 } from "lucide-react";
 import { DataTable } from "../shared";
 import { TenantAgreementsTab } from "./TenantAgreementsTab";
 import { InvoiceHistoryModal } from "./InvoiceHistoryModal";
+
+function apiRequest<T>(path: string, init: RequestInit = {}) {
+  return apiRequestWithToasts<T>(path, init, { notify: false });
+}
+function apiUpload<T>(path: string, form: FormData) {
+  return apiUploadWithToasts<T>(path, form, { notify: false });
+}
 
 type Building = {
   id: string; recordId: string; organizationId: string; name: string; type: string; category: string; categoryName: string;
@@ -416,8 +423,8 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
         IsRent: form.rent === "Yes" ? 1 : 0,
       };
       const saved = selectedTenant?.id
-        ? await updateResource<Record<string, any>>("tenants", selectedTenant.id, payload)
-        : await createResource<Record<string, any>>("tenants", payload);
+        ? await updateResource<Record<string, any>>("tenants", selectedTenant.id, payload, { notify: false })
+        : await createResource<Record<string, any>>("tenants", payload, { notify: false });
       const unit = unitRows.find(row => String(row.UnitID) === String(saved.UnitID));
       const floor = floorRows.find(row => String(row.FloorID) === String(saved.FloorID ?? unit?.Floor_FloorID));
       const tenant = {...tenantFromRow(saved), unit: String(unit?.UnitName ?? saved.UnitID), floor: String(floor?.FloorName ?? ""), floorCode: String(saved.FloorID ?? unit?.Floor_FloorID ?? "")};

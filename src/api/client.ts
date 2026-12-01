@@ -4,6 +4,7 @@
 const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
 
 import { notifyIfUnauthorized } from '../lib/api';
+import { withMutationToast } from '../lib/toasts';
 
 // Helper to build query string from params object
 const buildQueryString = (params: Record<string, any>): string => {
@@ -20,28 +21,31 @@ const buildQueryString = (params: Record<string, any>): string => {
 // Generic fetch wrapper with error handling
 const apiFetch = async <T>(
   endpoint: string,
-  options?: RequestInit
+  options?: RequestInit,
+  toastOptions: { notify?: boolean } = {}
 ): Promise<T> => {
-  const response = await fetch(`${API_BASE}${endpoint}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(localStorage.getItem('cityapp_token') ? { Authorization: `Bearer ${localStorage.getItem('cityapp_token')}` } : {}),
-      ...options?.headers,
-    },
-    credentials: 'include', // For cookies/auth
-  });
+  return withMutationToast(options?.method || 'GET', endpoint, options?.body, async () => {
+    const response = await fetch(`${API_BASE}${endpoint}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(localStorage.getItem('cityapp_token') ? { Authorization: `Bearer ${localStorage.getItem('cityapp_token')}` } : {}),
+        ...options?.headers,
+      },
+      credentials: 'include', // For cookies/auth
+    });
 
-  notifyIfUnauthorized(response.status, endpoint);
+    notifyIfUnauthorized(response.status, endpoint);
 
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(
-      errorData.error || errorData.message || `HTTP ${response.status}`
-    );
-  }
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(
+        errorData.error || errorData.message || `HTTP ${response.status}`
+      );
+    }
 
-  return response.json() as Promise<T>;
+    return response.json() as Promise<T>;
+  }, toastOptions.notify !== false);
 };
 
 // API Response types
@@ -83,31 +87,33 @@ export const api = {
   // Create a new item
   create: async <T, U>(
     resource: string,
-    data: U
+    data: U,
+    toastOptions: { notify?: boolean } = {}
   ): Promise<ApiResponse<T>> => {
     return apiFetch<ApiResponse<T>>(`/${resource}`, {
       method: 'POST',
       body: JSON.stringify(data),
-    });
+    }, toastOptions);
   },
 
   // Update an item
   update: async <T, U>(
     resource: string,
     id: number | string,
-    data: U
+    data: U,
+    toastOptions: { notify?: boolean } = {}
   ): Promise<ApiResponse<T>> => {
     return apiFetch<ApiResponse<T>>(`/${resource}/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    });
+    }, toastOptions);
   },
 
   // Delete an item
-  delete: async (resource: string, id: number | string): Promise<{ success: boolean }> => {
+  delete: async (resource: string, id: number | string, toastOptions: { notify?: boolean } = {}): Promise<{ success: boolean }> => {
     return apiFetch<{ success: boolean }>(`/${resource}/${id}`, {
       method: 'DELETE',
-    });
+    }, toastOptions);
   },
 
   // Health check
