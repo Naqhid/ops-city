@@ -688,7 +688,7 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
         )}
 
         {/* ── Footer navigation ─────────────────────────────────────────── */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-lg">
           <div className="flex gap-2">
             <button
               type="button"
