@@ -2,7 +2,7 @@ import {Router} from 'express';
 import bcrypt from 'bcryptjs';
 import {pool} from '../db.js';
 import {requireAuth, requireRole, isPlatformAdmin} from '../middleware/auth.js';
-import {appendActivity, hasPermission, permissionCatalog, permissionsForUser, requirePermission} from '../permissions.js';
+import {appendActivity, defaultPermissionsForRole, hasPermission, permissionCatalog, permissionsForUser, requirePermission} from '../permissions.js';
 
 // Master setup: organizations, roles and users. These drive row-level data isolation.
 // Platform admin ('admin'): everything. Organization admin ('org_admin'): users of own organization only.
@@ -128,23 +128,26 @@ router.get('/roles', requireRole('admin', 'org_admin'), requirePermission('roles
   res.json({data: rows});
 } catch (e) { next(e); } });
 const roleName = v => { const n = str(v, 40).toLowerCase(); if (!/^[a-z][a-z0-9_]{1,39}$/.test(n)) throw bad('Role name must be 2-40 characters: lowercase letters, digits and underscores, starting with a letter'); return n; };
-const rolePermissions = value => {
+const rolePermissions = (value, allowWildcard = false) => {
   if (!Array.isArray(value) || !value.length) throw bad('Select at least one permission');
   const permissions = [...new Set(value)];
+  if (permissions.includes('*')) {
+    if (!allowWildcard || permissions.length !== 1) throw bad('One or more permissions are invalid');
+    return permissions;
+  }
   if (permissions.some(key => typeof key !== 'string' || !permissionCatalog.includes(key))) throw bad('One or more permissions are invalid');
   return permissions;
 };
 router.get('/roles/:id/permissions', requireRole('admin', 'org_admin'), requirePermission('roles.view'), async (req, res, next) => { try {
-  const [rows] = await pool.query('SELECT id FROM app_roles WHERE id = ?', [req.params.id]);
-  if (!rows.length) throw bad('Role not found', 404);
+  const [roles] = await pool.query('SELECT id,name FROM app_roles WHERE id = ?', [req.params.id]);
+  if (!roles.length) throw bad('Role not found', 404);
   const [assigned] = await pool.query('SELECT permission_key FROM app_role_permissions WHERE role_id = ? ORDER BY permission_key', [req.params.id]);
-  res.json({data: assigned.map(row => row.permission_key)});
+  res.json({data: assigned.length ? assigned.map(row => row.permission_key) : defaultPermissionsForRole(roles[0].name)});
 } catch (e) { next(e); } });
 router.put('/roles/:id/permissions', requireRole('admin'), async (req, res, next) => { try {
-  const permissions = rolePermissions(req.body?.permissions);
   const [roles] = await pool.query('SELECT id,name,is_system FROM app_roles WHERE id = ?', [req.params.id]);
   if (!roles.length) throw bad('Role not found', 404);
-  if (roles[0].is_system) throw bad('System role permissions cannot be edited', 409);
+  const permissions = rolePermissions(req.body?.permissions, Boolean(roles[0].is_system && roles[0].name === 'admin'));
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -176,10 +179,12 @@ router.post('/roles', requireRole('admin'), async (req, res, next) => { try {
 router.put('/roles/:id', requireRole('admin'), async (req, res, next) => { try {
   const [cur] = await pool.query('SELECT * FROM app_roles WHERE id = ?', [req.params.id]);
   if (!cur.length) throw bad('Role not found', 404);
-  if (cur[0].is_system) throw bad('System roles cannot be edited', 409);
   const name = req.body?.name !== undefined ? roleName(req.body.name) : cur[0].name;
   const active = req.body?.is_active === undefined ? cur[0].is_active : (req.body.is_active === false || req.body.is_active === 0 ? 0 : 1);
-  const permissions = req.body?.permissions === undefined ? null : rolePermissions(req.body.permissions);
+  const isBuiltInAdmin = Boolean(cur[0].is_system && cur[0].name === 'admin');
+  if (isBuiltInAdmin && name !== cur[0].name) throw bad('The built-in admin role cannot be renamed', 409);
+  if (isBuiltInAdmin && !active) throw bad('The built-in admin role cannot be archived', 409);
+  const permissions = req.body?.permissions === undefined ? null : rolePermissions(req.body.permissions, isBuiltInAdmin);
   const conn = await pool.getConnection();
   let updated;
   try {

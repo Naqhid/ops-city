@@ -24,7 +24,7 @@ const ORGANIZATION_DATA = DATA_PERMISSIONS.filter(key =>
 
 export const permissionCatalog = DATA_PERMISSIONS;
 
-const builtInDefaults = role => {
+export const defaultPermissionsForRole = role => {
   if (role === 'admin') return ['*'];
   if (role === 'org_admin') return [
     ...ORGANIZATION_DATA,
@@ -52,7 +52,7 @@ export async function permissionsForUser(user) {
   const permissions = new Set();
   for (const role of roles) {
     const assigned = permissionsByRole.get(role) || [];
-    for (const permission of assigned.length ? assigned : builtInDefaults(role)) permissions.add(permission);
+    for (const permission of assigned.length ? assigned : defaultPermissionsForRole(role)) permissions.add(permission);
   }
   return [...permissions];
 }

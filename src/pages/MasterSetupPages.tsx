@@ -183,11 +183,15 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
   }
   const setRoleField = (key: keyof Role) => (value: string) => setEdit(current => ({ ...current, [key]: value }))
   const togglePermission = (permission: string) => setSelectedPermissions(current =>
-    current.includes(permission) ? current.filter(item => item !== permission) : [...current, permission])
+    current.includes('*')
+      ? permissionGroups.flatMap(([, permissions]) => permissions).filter(item => item !== permission)
+      : current.includes(permission) ? current.filter(item => item !== permission) : [...current, permission])
   const toggleGroup = (permissions: string[]) => {
-    const allSelected = permissions.every(permission => selectedPermissions.includes(permission))
+    const allSelected = selectedPermissions.includes('*') || permissions.every(permission => selectedPermissions.includes(permission))
     setSelectedPermissions(current => allSelected
-      ? current.filter(permission => !permissions.includes(permission))
+      ? current.includes('*')
+        ? permissionGroups.flatMap(([, groupPermissions]) => groupPermissions).filter(permission => !permissions.includes(permission))
+        : current.filter(permission => !permissions.includes(permission))
       : [...new Set([...current, ...permissions])])
   }
   const viewAssignedUsers = async (role: Role) => {
@@ -208,21 +212,48 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
       setViewingRole({role, permissions: [], loading: false, error: e instanceof Error ? e.message : 'Could not load role permissions'})
     }
   }
+  const protectsAdminIdentity = Boolean(edit?.is_system && edit.name === 'admin')
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
     <Head title="Manage Roles" addLabel="New Role" onAdd={isAdmin ? openNew : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
     {roleNotice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{roleNotice}</div>}
     <div className="toolbar"><label className="search"><input aria-label="Search roles" placeholder="Search role name or identifier" value={search} onChange={e => setSearch(e.target.value)} /></label><button className="secondary-btn" onClick={() => setSearch('')} disabled={!search}>Clear</button><button className="secondary-btn" onClick={reload}>Refresh</button></div>
-    <DataTable data={visible.map(role => ({ ...role, identifier: String(role.id), statusLabel: role.is_active ? 'Active' : 'Archived', typeLabel: role.is_system ? 'System' : 'Custom' }))} columns={[{key:'name',label:'Role name'},{key:'identifier',label:'Role identifier'},{key:'assigned_users',label:'Assigned users'},{key:'permission_count',label:'Permissions'},{key:'last_updated_at',label:'Last updated',render:v=>v?String(v).slice(0,10):'—'},{key:'last_updated_by',label:'Last updated by'},{key:'typeLabel',label:'Type'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,r)=><div style={{whiteSpace:'nowrap'}}><button className="edit-btn" onClick={()=>void viewRole(r)}>View</button>{isAdmin && <><button className="edit-btn" onClick={()=>void viewAssignedUsers(r)}>View assigned users</button>{!r.is_system && <><button className="edit-btn" onClick={()=>void openEdit(r)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={()=>void openEdit(r,true)}>Duplicate</button><button className="edit-btn" onClick={()=>master.save('roles',r.id,{is_active:r.is_active?0:1}).then(()=>{setRoleNotice(`Role ${r.is_active?'archived':'restored'} successfully.`);reload()}).catch(e=>setError(e.message))}>{r.is_active?'Archive':'Restore'}</button>{Number(r.assigned_users??0)===0&&<button className="edit-btn" onClick={()=>confirmDelete('roles',r.id,r.name,setError,reload)}><Trash2 size={14}/> Delete permanently</button>}</>}</>}</div>}] } pageSize={25} emptyMessage={loading?'Loading roles…':'No roles match your search.'}/>
+    <DataTable
+      data={visible.map(role => ({ ...role, identifier: String(role.id), statusLabel: role.is_active ? 'Active' : 'Archived', typeLabel: role.is_system ? 'System' : 'Custom' }))}
+      columns={[
+        {key:'name',label:'Role name'},
+        {key:'identifier',label:'Role identifier'},
+        {key:'assigned_users',label:'Assigned users'},
+        {key:'permission_count',label:'Permissions'},
+        {key:'last_updated_at',label:'Last updated',render:v=>v?String(v).slice(0,10):'—'},
+        {key:'last_updated_by',label:'Last updated by'},
+        {key:'typeLabel',label:'Type'},
+        {key:'statusLabel',label:'Status'},
+        {key:'actions',label:'Actions',sortable:false,render:(_,r)=><div style={{whiteSpace:'nowrap'}}>
+          <button className="edit-btn" onClick={()=>void viewRole(r)}>View</button>
+          {isAdmin && <>
+            <button className="edit-btn" onClick={()=>void viewAssignedUsers(r)}>View assigned users</button>
+            <button className="edit-btn" onClick={()=>void openEdit(r)}><Pencil size={14}/> Edit</button>
+            {!r.is_system && <>
+              <button className="edit-btn" onClick={()=>void openEdit(r,true)}>Duplicate</button>
+              <button className="edit-btn" onClick={()=>master.save('roles',r.id,{is_active:r.is_active?0:1}).then(()=>{setRoleNotice(`Role ${r.is_active?'archived':'restored'} successfully.`);reload()}).catch(e=>setError(e.message))}>{r.is_active?'Archive':'Restore'}</button>
+              {Number(r.assigned_users??0)===0&&<button className="edit-btn" onClick={()=>confirmDelete('roles',r.id,r.name,setError,reload)}><Trash2 size={14}/> Delete permanently</button>}
+            </>}
+          </>}
+        </div>}
+      ]}
+      pageSize={25}
+      emptyMessage={loading?'Loading roles…':'No roles match your search.'}
+    />
   </section>
     {edit && <Modal title={edit.id ? 'Edit Role' : 'New Role'} onClose={() => setEdit(null)} saving={saving || permissionLoading} disabled={!edit.name?.trim() || selectedPermissions.length === 0} error={roleError} onSave={saveRole}>
-      <Input label="Role name (lowercase, underscores)" required value={edit.name} onChange={setRoleField('name')} /><Input label="Description" value={edit.description} onChange={setRoleField('description')} />
-      {edit.id && <Select label="Status" value={edit.is_active ?? 1} onChange={value => setEdit(current => ({ ...current, is_active: Number(value) }))} options={[[1, 'Active'], [0, 'Archived']]} />}
+      <Input label="Role name (lowercase, underscores)" required value={edit.name} onChange={setRoleField('name')} disabled={protectsAdminIdentity} /><Input label="Description" value={edit.description} onChange={setRoleField('description')} />
+      {edit.id && <Select label="Status" value={edit.is_active ?? 1} onChange={value => setEdit(current => ({ ...current, is_active: Number(value) }))} options={[[1, 'Active'], [0, 'Archived']]} disabled={protectsAdminIdentity} />}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}><button type="button" className="secondary-btn" onClick={() => setSelectedPermissions(permissionGroups.flatMap(([, permissions]) => permissions))}>Select all</button><button type="button" className="secondary-btn" onClick={() => setSelectedPermissions([])}>Clear all</button></div>
       {permissionLoading ? <p>Loading permissions…</p> : permissionGroups.map(([group, permissions]) => <fieldset key={group} style={{ border: '1px solid #d5deea', borderRadius: 8, padding: 12 }}>
         <legend style={{ padding: '0 6px', fontWeight: 700 }}>{group}</legend>
-        <label style={{ display: 'block', marginBottom: 8 }}><input type="checkbox" checked={permissions.every(permission => selectedPermissions.includes(permission))} onChange={() => toggleGroup(permissions)} /> Select section</label>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 8 }}>{permissions.map(permission => <label key={permission} style={{ fontSize: 13 }}><input type="checkbox" checked={selectedPermissions.includes(permission)} onChange={() => togglePermission(permission)} /> {permission.split('.')[1].replaceAll('_', ' ')}</label>)}</div>
+        <label style={{ display: 'block', marginBottom: 8 }}><input type="checkbox" checked={selectedPermissions.includes('*') || permissions.every(permission => selectedPermissions.includes(permission))} onChange={() => toggleGroup(permissions)} /> Select section</label>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 8 }}>{permissions.map(permission => <label key={permission} style={{ fontSize: 13 }}><input type="checkbox" checked={selectedPermissions.includes('*') || selectedPermissions.includes(permission)} onChange={() => togglePermission(permission)} /> {permission.split('.')[1].replaceAll('_', ' ')}</label>)}</div>
       </fieldset>)}
     </Modal>}
     {viewingRole && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setViewingRole(null) }}><div className="modal" role="dialog" aria-modal="true" aria-label={`Role details: ${viewingRole.role.name}`}><div className="modal-head"><h2>{viewingRole.role.name}</h2><button onClick={() => setViewingRole(null)} aria-label="Close"><X size={20}/></button></div><div className="modal-body">{viewingRole.error && <p role="alert">{viewingRole.error}</p>}{viewingRole.loading ? <p>Loading role permissions…</p> : <><p>{viewingRole.role.description || 'No description provided.'}</p><p>Status: <b>{viewingRole.role.is_active ? 'Active' : 'Archived'}</b> · Assigned users: <b>{viewingRole.role.assigned_users ?? 0}</b></p><h3>Permissions</h3>{viewingRole.permissions.length ? <ul>{viewingRole.permissions.map(permission => <li key={permission}>{permission}</li>)}</ul> : <p>No permissions assigned.</p>}</>}</div><div className="modal-foot"><button className="secondary-btn" onClick={() => setViewingRole(null)}>Close</button></div></div></div>}
