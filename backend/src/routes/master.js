@@ -76,6 +76,13 @@ const COUNTRY_CODES = {
 router.post('/organizations', requireRole('admin'), async (req, res, next) => { try {
   const f = orgFields(req.body || {}, true); f.DateCreated = new Date(); f.DateModified = new Date(); f.Createdby = req.user.email; f.Modifiedby = req.user.email;
   if (f.Status === undefined) f.Status = 1;
+  // Check for duplicate Name or Email before insert
+  const [dupCheck] = await pool.query('SELECT OrganizationID, Name, Email FROM Organization WHERE Name = ? OR Email = ?', [f.Name, f.Email]);
+  if (dupCheck.length) {
+    const dup = dupCheck[0];
+    if (dup.Name === f.Name) throw bad(`An organization named "${f.Name}" already exists`, 409);
+    throw bad(`The email "${f.Email}" is already used by another organization`, 409);
+  }
   // OrgCode uniqueness check if provided
   if (f.OrgCode) {
     const [existing] = await pool.query('SELECT OrganizationID FROM Organization WHERE OrgCode = ?', [f.OrgCode]);
@@ -96,6 +103,16 @@ router.put('/organizations/:id', requireRole('admin'), async (req, res, next) =>
   const [before] = await pool.query('SELECT * FROM Organization WHERE OrganizationID = ?', [req.params.id]);
   if (!before.length) throw bad('Organization not found', 404);
   const f = orgFields(req.body || {}, false); f.DateModified = new Date(); f.Modifiedby = req.user.email;
+  // Duplicate Name/Email check on edit (exclude self)
+  if (f.Name || f.Email) {
+    const checks = [];
+    if (f.Name) checks.push(['Name', f.Name]);
+    if (f.Email) checks.push(['Email', f.Email]);
+    for (const [field, value] of checks) {
+      const [dup] = await pool.query(`SELECT OrganizationID FROM Organization WHERE \`${field}\` = ? AND OrganizationID != ?`, [value, req.params.id]);
+      if (dup.length) throw bad(`The ${field.toLowerCase()} "${value}" is already used by another organization`, 409);
+    }
+  }
   // OrgCode uniqueness check if being changed
   if (f.OrgCode && f.OrgCode !== before[0].OrgCode) {
     const [existing] = await pool.query('SELECT OrganizationID FROM Organization WHERE OrgCode = ? AND OrganizationID != ?', [f.OrgCode, req.params.id]);
