@@ -418,6 +418,7 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
   const [saving, setSaving] = useState(false)
   const [permissionLoading, setPermissionLoading] = useState(false)
   const [search, setSearch] = useState('')
+  const [roleLimit, setRoleLimit] = useState(10)
   const [assignedUsers, setAssignedUsers] = useState<{role: string; users: User[]; loading: boolean; error: string} | null>(null)
   const [viewingRole, setViewingRole] = useState<{role: Role; permissions: string[]; loading: boolean; error: string} | null>(null)
   const visible = rows.filter(role => `${role.id} ${role.name} ${role.description ?? ''}`.toLowerCase().includes(search.toLowerCase()))
@@ -487,11 +488,20 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
     <PageActions addLabel="New Role" onAdd={isAdmin ? openNew : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
     {roleNotice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{roleNotice}</div>}
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
       <label className="search" style={{ flex: '1 1 260px' }}>
         <input aria-label="Search roles" placeholder="Search role name or description…" value={search} onChange={e => setSearch(e.target.value)} style={{ fontSize: 14 }} />
       </label>
       <button className="secondary-btn" onClick={reload}>Refresh</button>
+    </div>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 14, color: '#6b7280' }}>
+      <span>{loading ? 'Loading…' : `Showing ${Math.min(visible.length, roleLimit)} of ${visible.length} entries`}</span>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, fontSize: 14 }}>
+        Rows per page:
+        <select value={roleLimit} onChange={e => setRoleLimit(Number(e.target.value))} style={{ padding: '5px 10px', border: '1px solid #cfd8e6', borderRadius: 6, fontSize: 14 }}>
+          {[5, 10, 15, 20].map(n => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
     </div>
     <DataTable
       data={visible.map(role => ({ ...role, identifier: String(role.id), statusLabel: role.is_active ? 'Active' : 'Archived', typeLabel: role.is_system ? 'System' : 'Custom' }))}
@@ -517,7 +527,7 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
           </>}
         </div>}
       ]}
-      pageSize={25}
+      pageSize={roleLimit}
       searchable={false}
       emptyMessage={loading?'Loading roles…':'No roles match your search.'}
     />
@@ -543,6 +553,7 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
   const users = useList<User>('users'); const roles = useList<Role>('roles'); const orgs = useList<Org>('organizations')
   const [edit, setEdit] = useState<(Partial<User> & { password?: string }) | null>(null)
   const [statusFilter, setStatusFilter] = useState('')
+  const [userLimit, setUserLimit] = useState(10)
   const [notice, setNotice] = useState('')
   const save = useSave('users', () => setEdit(null), users.reload, setNotice)
   const orgName = (id: number | null) => orgs.rows.find(o => o.OrganizationID === id)?.Name ?? (id ? `#${id}` : 'â€”')
@@ -577,13 +588,22 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
     <PageActions addLabel="New User" onAdd={startNew} />
     {(users.error || roles.error) && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{users.error || roles.error}</div>}
     {notice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{notice}</div>}
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
       <label className="search" style={{ flex: '1 1 260px' }}>
         <input aria-label="Search users" placeholder="Search name, email or username…" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ fontSize: 14 }} />
       </label>
       <button className="secondary-btn" onClick={users.reload} disabled={users.loading}>Refresh</button>
     </div>
-    {users.loading ? <p>Loading users…</p> : users.rows.length === 0 ? <p>No users found.</p> : <DataTable data={visibleUsers} columns={[{key:"display_name",label:"Name",render:(_,u)=><>{u.display_name||u.username}</>},{key:"email",label:"Email"},{key:"username",label:"Username"},{key:"organizationLabel",label:"Organization"},{key:"roles",label:"Roles",render:(_,u)=>(u.roles?.length?u.roles:[u.role]).join(", ")},{key:"is_active",label:"Status",render:(_,u)=>u.is_active?"Active":"Inactive"},{key:"actions",label:"Actions",sortable:false,render:(_,u)=><div style={{whiteSpace:"nowrap"}}><button className="edit-btn" onClick={()=>setEdit({...u,password:""})}><Pencil size={14}/> Edit</button>{String(u.id)!==String(currentUser?.id)&&<> <button className="edit-btn" onClick={()=>void toggleUserStatus(u)}>{u.is_active?"Deactivate":"Activate"}</button></>}</div>}]} pageSize={25} searchable={false} emptyMessage="No users found."/>}
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 14, color: '#6b7280' }}>
+      <span>{users.loading ? 'Loading…' : `Showing ${Math.min(visibleUsers.length, userLimit)} of ${visibleUsers.length} entries`}</span>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, fontSize: 14 }}>
+        Rows per page:
+        <select value={userLimit} onChange={e => setUserLimit(Number(e.target.value))} style={{ padding: '5px 10px', border: '1px solid #cfd8e6', borderRadius: 6, fontSize: 14 }}>
+          {[5, 10, 15, 20].map(n => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+    </div>
+    {users.loading ? <p>Loading users…</p> : users.rows.length === 0 ? <p>No users found.</p> : <DataTable data={visibleUsers} columns={[{key:"display_name",label:"Name",render:(_,u)=><>{u.display_name||u.username}</>},{key:"email",label:"Email"},{key:"username",label:"Username"},{key:"organizationLabel",label:"Organization"},{key:"roles",label:"Roles",render:(_,u)=>(u.roles?.length?u.roles:[u.role]).join(", ")},{key:"is_active",label:"Status",render:(_,u)=>u.is_active?"Active":"Inactive"},{key:"actions",label:"Actions",sortable:false,render:(_,u)=><div style={{whiteSpace:"nowrap"}}><button className="edit-btn" onClick={()=>setEdit({...u,password:""})}><Pencil size={14}/> Edit</button>{String(u.id)!==String(currentUser?.id)&&<> <button className="edit-btn" onClick={()=>void toggleUserStatus(u)}>{u.is_active?"Deactivate":"Activate"}</button></>}</div>}]} pageSize={userLimit} searchable={false} emptyMessage="No users found."/>}
   </section>
     {edit && (() => {
       const assignedRoles = edit.roles ?? (edit.role ? [edit.role] : [])
