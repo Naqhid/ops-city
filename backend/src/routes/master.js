@@ -15,7 +15,7 @@ async function audit(req, entityType, entityId, action, changes, organizationId 
   try { await appendActivity(conn, {organizationId, entityType, entityId, action, changes, user: req.user}); }
   finally { conn.release(); }
 }
-const ORG_TEXT = ['Name', 'OrgCode', 'AddLine1', 'AddLine2', 'City', 'Country', 'PayFreq', 'Phone', 'Email', 'Website', 'pContactName', 'pContactEmail', 'pContactPhone', 'Comments', 'Currency', 'SubscStatus', 'ArchiveReason'];
+const ORG_TEXT = ['Name', 'OrgCode', 'AddLine1', 'AddLine2', 'City', 'Country', 'PayFreq', 'Phone', 'Email', 'Website', 'pContactName', 'pContactEmail', 'pContactPhone', 'sContactName', 'sContactEmail', 'sContactPhone', 'Comments', 'Currency', 'SubscStatus', 'ArchiveReason'];
 const ORG_DATES = ['StartDateSubsc', 'EndDateSubsc', 'SubscRenewDate'];
 const ORG_NUMS = ['Pin', 'NoOfSubsYears', 'Status', 'SubAmount'];
 

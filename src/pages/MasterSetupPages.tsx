@@ -152,7 +152,7 @@ async function confirmDelete(resource: string, id: number, what: string, setErro
 }
 
 /* ---------------- Organizations ---------------- */
-export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, editRequested, onEditRequestHandled }: { currentUser: AuthUser | null; onViewProfile?: (id: number) => void; onAddNew?: () => void; editRequested?: Partial<Org> | null; onEditRequestHandled?: () => void }) {
+export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, onEdit, editRequested, onEditRequestHandled }: { currentUser: AuthUser | null; onViewProfile?: (id: number) => void; onAddNew?: () => void; onEdit?: (org: Org) => void; editRequested?: Partial<Org> | null; onEditRequestHandled?: () => void }) {
   const isAdmin = currentUser?.role === 'admin' || currentUser?.roles?.includes('admin') === true
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -164,10 +164,10 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, editRe
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [edit, setEdit] = useState<Partial<Org> | null>(null)
   const [archiveTarget, setArchiveTarget] = useState<Org | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Org | null>(null)
-  useEffect(() => { if (editRequested) { setEdit(editRequested); onEditRequestHandled?.() } }, [editRequested, onEditRequestHandled])
+  // legacy edit-request passthrough (kept for org-profile → edit flow)
+  useEffect(() => { if (editRequested) { onEdit?.(editRequested as Org); onEditRequestHandled?.() } }, [editRequested, onEditRequestHandled])
 
   useEffect(() => {
     const t = setTimeout(() => { setDebouncedSearch(search); setPage(1) }, 350)
@@ -182,9 +182,6 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, editRe
       .finally(() => setLoading(false))
   }, [debouncedSearch, page, limit])
   useEffect(reload, [reload])
-
-  const save = useSave('organizations', () => setEdit(null), reload, setNotice)
-  const set = (k: keyof Org) => (v: string) => setEdit(e => ({ ...e, [k]: v }))
 
   const exportAll = async () => {
     try {
@@ -213,9 +210,6 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, editRe
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not delete organization') }
   }
 
-  const start = (page - 1) * limit + 1
-  const end = Math.min(page * limit, total)
-
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
     <PageActions addLabel="New Organization" onAdd={isAdmin ? onAddNew : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12, fontSize: 14 }}>{error}</div>}
@@ -227,7 +221,7 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, editRe
       <button className="secondary-btn" onClick={exportAll}>Export</button>
       <button className="secondary-btn" onClick={reload}>Refresh</button>
     </div>
-    <DataTable data={rows.map(o => ({ ...o, cityCountry: [o.City, o.Country].filter(Boolean).join(' / '), phoneEmail: [o.Phone, o.Email].filter(Boolean).join(' / '), statusLabel: o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active' }))} columns={[{key:'OrgCode',label:'Code'},{key:'Name',label:'Name'},{key:'AddLine1',label:'Address'},{key:'cityCountry',label:'City / Country'},{key:'phoneEmail',label:'Phone / Email'},{key:'Currency',label:'Currency'},{key:'EndDateSubsc',label:'Subscription end',render:v=>v?.slice(0,10) ?? '—'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,o)=><div style={{whiteSpace:'nowrap'}}>{onViewProfile && <button className="edit-btn" onClick={() => onViewProfile(o.OrganizationID)}>View</button>}{isAdmin && <><button className="edit-btn" onClick={() => setEdit(o)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={() => setArchiveTarget(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button><button className="edit-btn" style={{color:'#b91c1c'}} onClick={() => setDeleteTarget(o)}><Trash2 size={14}/> Delete</button></>}</div>}] }
+    <DataTable data={rows.map(o => ({ ...o, cityCountry: [o.City, o.Country].filter(Boolean).join(' / '), phoneEmail: [o.Phone, o.Email].filter(Boolean).join(' / '), statusLabel: o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active' }))} columns={[{key:'OrgCode',label:'Code'},{key:'Name',label:'Name'},{key:'AddLine1',label:'Address'},{key:'cityCountry',label:'City / Country'},{key:'phoneEmail',label:'Phone / Email'},{key:'Currency',label:'Currency'},{key:'EndDateSubsc',label:'Subscription end',render:v=>v?.slice(0,10) ?? '—'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,o)=><div style={{whiteSpace:'nowrap'}}>{onViewProfile && <button className="edit-btn" onClick={() => onViewProfile(o.OrganizationID)}>View</button>}{isAdmin && <><button className="edit-btn" onClick={() => onEdit?.(o)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={() => setArchiveTarget(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button><button className="edit-btn" style={{color:'#b91c1c'}} onClick={() => setDeleteTarget(o)}><Trash2 size={14}/> Delete</button></>}</div>}] }
       pageSize={limit}
       onPageSizeChange={v => { setLimit(v); setPage(1) }}
       searchable={false}
@@ -249,46 +243,12 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, editRe
       </div>
     )}
   </section>
-
-  {/* Edit modal */}
-  {edit && edit.OrganizationID && <Modal title="Edit Organization" onClose={() => setEdit(null)} saving={save.saving}
-    disabled={!edit.Name?.trim() || !edit.AddLine1?.trim() || !edit.City?.trim() || !edit.Country?.trim() || !edit.Currency?.trim() || !edit.Phone?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(edit.Email || '')}
-    error={save.error} onSave={() => save.run(edit.OrganizationID ?? null, edit)}>
-    <Input label="Name" required value={edit.Name} onChange={set('Name')} />
-    <Input label="Organization code" value={edit.OrgCode} disabled hint="Auto-generated — not editable" />
-    <Input label="Address line 1" required value={edit.AddLine1} onChange={set('AddLine1')} />
-    <Input label="Address line 2" value={edit.AddLine2} onChange={set('AddLine2')} />
-    <Input label="Postal / PIN code" value={edit.Pin} onChange={set('Pin')} />
-    <Input label="City" required value={edit.City} onChange={set('City')} />
-    <CountrySelect label="Country" required value={edit.Country} onChange={(country, currency) => setEdit(e => ({ ...e, Country: country, Currency: currency }))} />
-    <Input label="Currency" required value={edit.Currency} onChange={set('Currency')} />
-    <Input label="Phone" required value={edit.Phone} onChange={set('Phone')} />
-    <Input label="Email" required type="email" value={edit.Email} onChange={set('Email')} />
-    <Input label="Website" value={edit.Website} onChange={set('Website')} />
-    <Select label="Payment frequency" value={edit.PayFreq ?? ''} onChange={set('PayFreq')} options={[['', 'Select frequency'], ['Monthly', 'Monthly'], ['Quarterly', 'Quarterly'], ['Half Yearly', 'Half-yearly'], ['Yearly', 'Yearly'], ['Custom', 'Custom']]} />
-    <Input label="Primary contact name" value={edit.pContactName} onChange={set('pContactName')} />
-    <Input label="Primary contact email" type="email" value={edit.pContactEmail} onChange={set('pContactEmail')} />
-    <Input label="Primary contact phone" value={edit.pContactPhone} onChange={set('pContactPhone')} />
-    <Input label="Subscription duration (years)" type="number" value={edit.NoOfSubsYears} onChange={set('NoOfSubsYears')} />
-    <Input label="Subscription amount" type="number" value={edit.SubAmount} onChange={set('SubAmount')} />
-    <Input label="Subscription start" type="date" value={edit.StartDateSubsc?.slice(0, 10)} onChange={set('StartDateSubsc')} />
-    <Input label="Subscription end" type="date" value={edit.EndDateSubsc?.slice(0, 10)} onChange={set('EndDateSubsc')} />
-    <Input label="Renewal date" type="date" value={edit.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} />
-    <Select label="Subscription status" value={edit.SubscStatus ?? 'Active'} onChange={set('SubscStatus')} options={['Active', 'Due soon', 'Expired', 'Cancelled'].map(v => [v, v] as [string, string])} />
-    <Select label="Status" value={edit.Status ?? 1} onChange={set('Status')} options={[[1, 'Active'], [0, 'Inactive'], [2, 'Archived']]} />
-    <Input label="Reason for deactivation/archive" value={edit.ArchiveReason} onChange={set('ArchiveReason')} />
-    <Input label="Internal comments" value={edit.Comments} onChange={set('Comments')} />
-  </Modal>}
-
-  {/* Archive / Restore dialog */}
   {archiveTarget && (archiveTarget.Status === 2
     ? <ConfirmDialog title={`Restore ${archiveTarget.Name}`} message={`This will restore "${archiveTarget.Name}" to Active status.`} confirmLabel="Restore" onCancel={() => setArchiveTarget(null)} onConfirm={() => void doArchive(archiveTarget)} />
-    : <ConfirmDialog title={`Archive ${archiveTarget.Name}`} message={`Archiving will mark this organization as inactive. Enter a reason to continue.`} confirmLabel="Archive" danger withInput inputLabel="Reason for archiving" inputRequired onCancel={() => setArchiveTarget(null)} onConfirm={reason => void doArchive(archiveTarget, reason)} />
+    : <ConfirmDialog title={`Archive ${archiveTarget.Name}`} message="Archiving will mark this organization as inactive. Enter a reason to continue." confirmLabel="Archive" danger withInput inputLabel="Reason for archiving" inputRequired onCancel={() => setArchiveTarget(null)} onConfirm={reason => void doArchive(archiveTarget, reason)} />
   )}
-
-  {/* Delete dialog */}
   {deleteTarget && <ConfirmDialog title={`Delete ${deleteTarget.Name}`}
-    message={`Permanently delete "${deleteTarget.Name}"? This is irreversible and only allowed when no dependent records exist (users, buildings, tenants, etc.).`}
+    message={`Permanently delete "${deleteTarget.Name}"? This is irreversible and only allowed when no dependent records exist.`}
     confirmLabel="Delete permanently" danger onCancel={() => setDeleteTarget(null)} onConfirm={() => void doDelete(deleteTarget)} />}
   </div>
 }
@@ -380,6 +340,96 @@ export function OrganizationNewPage({ currentUser, onBack, onSaved }: { currentU
       <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', paddingTop: 4 }}>
         <button className="secondary-btn" onClick={onBack} disabled={saving}>Cancel</button>
         <button className="primary-btn" onClick={handleSave} disabled={saving || !isValid}>{saving ? 'Saving…' : 'Create Organization'}</button>
+      </div>
+    </div>
+  </section></div>
+}
+
+/* ---------------- Edit Organization Page ---------------- */
+export function OrganizationEditPage({ currentUser, org, onBack, onSaved }: { currentUser: AuthUser | null; org: Org; onBack: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState<Partial<Org>>({ ...org })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const set = (k: keyof Org) => (v: string) => setForm(f => ({ ...f, [k]: v }))
+  const isValid = !!(form.Name?.trim() && form.AddLine1?.trim() && form.City?.trim() && form.Country?.trim() && form.Currency?.trim() && form.Phone?.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.Email || ''))
+
+  const handleSave = async () => {
+    setSaving(true); setError('')
+    try { await master.save('organizations', org.OrganizationID, form); onSaved() }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not save') }
+    finally { setSaving(false) }
+  }
+
+  const sectionStyle: React.CSSProperties = { background: '#f8fafc', borderRadius: 10, padding: 20, border: '1px solid #e5eaf1' }
+  const sectionLabel: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: '#64748b', letterSpacing: 1, marginBottom: 14, textTransform: 'uppercase' }
+  const grid2: React.CSSProperties = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }
+  const span2: React.CSSProperties = { gridColumn: '1 / -1' }
+
+  return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
+    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
+      <button className="secondary-btn" onClick={onBack}>← Back to Organizations</button>
+    </div>
+    {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 16, padding: '10px 14px', background: '#fef2f2', borderRadius: 6, fontSize: 14 }}>{error}</div>}
+    <div style={{ display: 'grid', gap: 18, maxWidth: 760, margin: '0 auto' }}>
+
+      <div style={sectionStyle}>
+        <div style={sectionLabel}>Basic Information</div>
+        <div style={grid2}>
+          <div style={span2}><Input label="Organization name" required value={form.Name} onChange={set('Name')} /></div>
+          <Input label="Organization code" value={form.OrgCode} disabled hint="Auto-generated — not editable" />
+          <Input label="Phone" required value={form.Phone} onChange={set('Phone')} />
+          <div style={span2}><Input label="Email" required type="email" value={form.Email} onChange={set('Email')} /></div>
+          <Input label="Website" value={form.Website} onChange={set('Website')} />
+        </div>
+      </div>
+
+      <div style={sectionStyle}>
+        <div style={sectionLabel}>Address</div>
+        <div style={grid2}>
+          <div style={span2}><Input label="Address line 1" required value={form.AddLine1} onChange={set('AddLine1')} /></div>
+          <Input label="Address line 2" value={form.AddLine2} onChange={set('AddLine2')} />
+          <Input label="Postal / PIN code" value={form.Pin} onChange={set('Pin')} />
+          <Input label="City" required value={form.City} onChange={set('City')} />
+          <CountrySelect label="Country" required value={form.Country}
+            onChange={(country, currency) => setForm(f => ({ ...f, Country: country, Currency: currency }))} />
+          <Input label="Currency" required value={form.Currency} onChange={set('Currency')} hint="Auto-filled when country is selected" />
+        </div>
+      </div>
+
+      <div style={sectionStyle}>
+        <div style={sectionLabel}>Primary Contact</div>
+        <div style={grid2}>
+          <Input label="Contact name" value={form.pContactName} onChange={set('pContactName')} />
+          <Input label="Contact phone" value={form.pContactPhone} onChange={set('pContactPhone')} />
+          <div style={span2}><Input label="Contact email" type="email" value={form.pContactEmail} onChange={set('pContactEmail')} /></div>
+        </div>
+      </div>
+
+      <div style={sectionStyle}>
+        <div style={sectionLabel}>Subscription</div>
+        <div style={grid2}>
+          <Select label="Payment frequency" value={form.PayFreq ?? ''} onChange={set('PayFreq')} options={[['', 'Select frequency'], ['Monthly', 'Monthly'], ['Quarterly', 'Quarterly'], ['Half Yearly', 'Half-yearly'], ['Yearly', 'Yearly'], ['Custom', 'Custom']]} />
+          <Input label="Subscription duration (years)" type="number" value={form.NoOfSubsYears} onChange={set('NoOfSubsYears')} />
+          <Input label="Subscription amount" type="number" value={form.SubAmount} onChange={set('SubAmount')} />
+          <Select label="Subscription status" value={form.SubscStatus ?? 'Active'} onChange={set('SubscStatus')} options={['Active', 'Due soon', 'Expired', 'Cancelled'].map(v => [v, v] as [string, string])} />
+          <Input label="Subscription start" type="date" value={form.StartDateSubsc?.slice(0, 10)} onChange={set('StartDateSubsc')} />
+          <Input label="Subscription end" type="date" value={form.EndDateSubsc?.slice(0, 10)} onChange={set('EndDateSubsc')} />
+          <Input label="Renewal date" type="date" value={form.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} />
+        </div>
+      </div>
+
+      <div style={sectionStyle}>
+        <div style={sectionLabel}>Status & Notes</div>
+        <div style={grid2}>
+          <Select label="Status" value={form.Status ?? 1} onChange={set('Status')} options={[[1, 'Active'], [0, 'Inactive'], [2, 'Archived']]} />
+          <Input label="Reason for deactivation/archive" value={form.ArchiveReason} onChange={set('ArchiveReason')} />
+          <div style={span2}><Input label="Internal comments" value={form.Comments} onChange={set('Comments')} /></div>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', paddingTop: 4 }}>
+        <button className="secondary-btn" onClick={onBack} disabled={saving}>Cancel</button>
+        <button className="primary-btn" onClick={handleSave} disabled={saving || !isValid}>{saving ? 'Saving…' : 'Save Changes'}</button>
       </div>
     </div>
   </section></div>
