@@ -15,14 +15,14 @@ async function audit(req, entityType, entityId, action, changes, organizationId 
   try { await appendActivity(conn, {organizationId, entityType, entityId, action, changes, user: req.user}); }
   finally { conn.release(); }
 }
-const ORG_TEXT = ['Name', 'OrgCode', 'AddLine1', 'AddLine2', 'City', 'Country', 'PayFreq', 'Phone', 'Email', 'Website', 'pContactName', 'pContactEmail', 'pContactPhone', 'sContactName', 'sContactEmail', 'sContactPhone', 'Comments', 'Currency', 'SubscStatus', 'ArchiveReason'];
+const ORG_TEXT = ['Name', 'OrgCode', 'AddLine1', 'AddLine2', 'City', 'Country', 'PayFreq', 'Phone', 'Email', 'Website', 'pContactName', 'pContactEmail', 'pContactPhone', 'Comments', 'Currency', 'SubscStatus', 'ArchiveReason'];
 const ORG_DATES = ['StartDateSubsc', 'EndDateSubsc', 'SubscRenewDate'];
 const ORG_NUMS = ['Pin', 'NoOfSubsYears', 'Status', 'SubAmount'];
 
 /* ---------- Organizations ---------- */
 router.get('/organizations', async (req, res, next) => { try {
   const admin = isPlatformAdmin(req.user);
-  if (!admin && !req.user.organizationId) return res.json({data: []});
+  if (!admin && !req.user.organizationId) return res.json({data: [], total: 0, page: 1, limit: 10, totalPages: 0});
   const where = [], params = [];
   if (!admin) { where.push('OrganizationID = ?'); params.push(req.user.organizationId); }
   if (req.query.q) {
@@ -30,13 +30,13 @@ router.get('/organizations', async (req, res, next) => { try {
     const value = `%${String(req.query.q).slice(0, 100)}%`;
     params.push(value, value, value, value, value, value, value, value);
   }
-  for (const field of ['Status', 'City', 'Country', 'Currency', 'PayFreq']) {
-    if (req.query[field] !== undefined && req.query[field] !== '') { where.push(`\`${field}\` = ?`); params.push(req.query[field]); }
-  }
-  if (req.query.renewFrom) { where.push('SubscRenewDate >= ?'); params.push(req.query.renewFrom); }
-  if (req.query.renewTo) { where.push('SubscRenewDate <= ?'); params.push(req.query.renewTo); }
-  const [rows] = await pool.query(`SELECT * FROM Organization${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY OrganizationID DESC`, params);
-  res.json({data: rows});
+  const whereClause = where.length ? ` WHERE ${where.join(' AND ')}` : '';
+  const [[{total}]] = await pool.query(`SELECT COUNT(*) AS total FROM Organization${whereClause}`, params);
+  const limit = Math.min(Math.max(parseInt(req.query.limit) || 10, 5), 20);
+  const page = Math.max(parseInt(req.query.page) || 1, 1);
+  const offset = (page - 1) * limit;
+  const [rows] = await pool.query(`SELECT * FROM Organization${whereClause} ORDER BY OrganizationID DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
+  res.json({data: rows, total: Number(total), page, limit, totalPages: Math.ceil(Number(total) / limit)});
 } catch (e) { next(e); } });
 
 function orgFields(body, isNew) {
@@ -63,12 +63,27 @@ function orgFields(body, isNew) {
   if (out.StartDateSubsc && out.EndDateSubsc && out.EndDateSubsc <= out.StartDateSubsc) throw bad('Subscription end date must be after its start date');
   return out;
 }
+const COUNTRY_CODES = {
+  'India': 'IND', 'Qatar': 'QAT', 'United Arab Emirates': 'UAE', 'Kuwait': 'KWT',
+  'Saudi Arabia': 'SUA', 'Bahrain': 'BHN', 'Oman': 'OMN', 'United States of America': 'USA',
+  'Singapore': 'SGN', 'Australia': 'AUS'
+};
+
 router.post('/organizations', requireRole('admin'), async (req, res, next) => { try {
   const f = orgFields(req.body || {}, true); f.DateCreated = new Date(); f.DateModified = new Date(); f.Createdby = req.user.email; f.Modifiedby = req.user.email;
   if (f.Status === undefined) f.Status = 1;
+  // OrgCode uniqueness check if provided
+  if (f.OrgCode) {
+    const [existing] = await pool.query('SELECT OrganizationID FROM Organization WHERE OrgCode = ?', [f.OrgCode]);
+    if (existing.length) throw bad(`Organization code "${f.OrgCode}" is already in use`, 409);
+  }
   const keys = Object.keys(f);
   const [r] = await pool.query(`INSERT INTO Organization (${keys.map(k => '`' + k + '`').join(',')}) VALUES (${keys.map(() => '?').join(',')})`, keys.map(k => f[k]));
-  if (!f.OrgCode) await pool.query('UPDATE Organization SET OrgCode = ? WHERE OrganizationID = ?', [`ORG${String(r.insertId).padStart(6, '0')}`, r.insertId]);
+  if (!f.OrgCode) {
+    const countryCode = COUNTRY_CODES[f.Country] || 'ORG';
+    const autoCode = `CA${countryCode}ORG${String(r.insertId).padStart(8, '0')}`;
+    await pool.query('UPDATE Organization SET OrgCode = ? WHERE OrganizationID = ?', [autoCode, r.insertId]);
+  }
   const [rows] = await pool.query('SELECT * FROM Organization WHERE OrganizationID = ?', [r.insertId]);
   await audit(req, 'organizations', r.insertId, 'create', {after: rows[0]}, r.insertId);
   res.status(201).json({data: rows[0]});
@@ -77,6 +92,11 @@ router.put('/organizations/:id', requireRole('admin'), async (req, res, next) =>
   const [before] = await pool.query('SELECT * FROM Organization WHERE OrganizationID = ?', [req.params.id]);
   if (!before.length) throw bad('Organization not found', 404);
   const f = orgFields(req.body || {}, false); f.DateModified = new Date(); f.Modifiedby = req.user.email;
+  // OrgCode uniqueness check if being changed
+  if (f.OrgCode && f.OrgCode !== before[0].OrgCode) {
+    const [existing] = await pool.query('SELECT OrganizationID FROM Organization WHERE OrgCode = ? AND OrganizationID != ?', [f.OrgCode, req.params.id]);
+    if (existing.length) throw bad(`Organization code "${f.OrgCode}" is already in use`, 409);
+  }
   const keys = Object.keys(f);
   await pool.query(`UPDATE Organization SET ${keys.map(k => '`' + k + '` = ?').join(',')} WHERE OrganizationID = ?`, [...keys.map(k => f[k]), req.params.id]);
   const [rows] = await pool.query('SELECT * FROM Organization WHERE OrganizationID = ?', [req.params.id]);

@@ -1,15 +1,33 @@
-import React, { useCallback, useEffect, useState } from 'react'
-import { Pencil, Plus, Trash2, X } from 'lucide-react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { Pencil, Plus, Trash2, X, ChevronDown } from 'lucide-react'
 import { apiRequest } from '../lib/api'
 import { DataTable, TableWrap, TableHead, Th } from '../shared'
 
 export type AuthUser = { id: number | string; email: string; username: string; name: string; role: string; roles?: string[]; organizationId?: number | null; organizationName?: string | null; permissions?: string[] }
 
-type Org = { OrganizationID: number; Name: string; OrgCode?: string; City?: string; Country?: string; Phone?: string; Email?: string; Status?: number; Currency?: string; PayFreq?: string; AddLine1?: string; AddLine2?: string; Pin?: string; Website?: string; pContactName?: string; pContactEmail?: string; pContactPhone?: string; sContactName?: string; sContactEmail?: string; sContactPhone?: string; NoOfSubsYears?: number; SubAmount?: number; StartDateSubsc?: string; EndDateSubsc?: string; SubscRenewDate?: string; SubscStatus?: string; ArchiveReason?: string; Comments?: string }
+type Org = { OrganizationID: number; Name: string; OrgCode?: string; City?: string; Country?: string; Phone?: string; Email?: string; Status?: number; Currency?: string; PayFreq?: string; AddLine1?: string; AddLine2?: string; Pin?: string; Website?: string; pContactName?: string; pContactEmail?: string; pContactPhone?: string; NoOfSubsYears?: number; SubAmount?: number; StartDateSubsc?: string; EndDateSubsc?: string; SubscRenewDate?: string; SubscStatus?: string; ArchiveReason?: string; Comments?: string }
 type Role = { id: number; name: string; description: string | null; is_system: number; is_active: number; assigned_users?: number; permission_count?: number; last_updated_at?: string | null; last_updated_by?: string | null }
 type User = { id: number; email: string; username: string; display_name: string | null; role: string; roles: string[]; organization_id: number | null; is_active: number }
 
+// Country list with codes and default currencies
+const COUNTRIES: { name: string; code: string; currency: string }[] = [
+  { name: 'India',                   code: 'IND', currency: 'INR' },
+  { name: 'Qatar',                   code: 'QAT', currency: 'QAR' },
+  { name: 'United Arab Emirates',    code: 'UAE', currency: 'AED' },
+  { name: 'Kuwait',                  code: 'KWT', currency: 'KWD' },
+  { name: 'Saudi Arabia',            code: 'SUA', currency: 'SAR' },
+  { name: 'Bahrain',                 code: 'BHN', currency: 'BHD' },
+  { name: 'Oman',                    code: 'OMN', currency: 'OMR' },
+  { name: 'United States of America',code: 'USA', currency: 'USD' },
+  { name: 'Singapore',               code: 'SGN', currency: 'SGD' },
+  { name: 'Australia',               code: 'AUS', currency: 'AUD' },
+]
+
 const master = {
+  listPaged: <T,>(r: string, params: Record<string, string | number>) => {
+    const qs = Object.entries(params).filter(([, v]) => v !== '' && v !== undefined).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
+    return apiRequest<{ data: T[]; total: number; page: number; limit: number; totalPages: number }>(`/master/${r}${qs ? `?${qs}` : ''}`)
+  },
   list: <T,>(r: string) => apiRequest<{ data: T[] }>(`/master/${r}`).then(x => x.data),
   save: (r: string, id: number | null, body: unknown) => apiRequest(`/master/${r}${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) }),
   remove: (r: string, id: number) => apiRequest(`/master/${r}/${id}`, { method: 'DELETE' }),
@@ -30,16 +48,88 @@ function Modal({ title, onClose, onSave, saving, error, children, disabled = fal
       <div className="modal-foot"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button type="button" className="primary-btn" onClick={onSave} disabled={saving || disabled}>{saving ? 'Saving…' : 'Save'}</button></div>
     </div></div>
 }
-function Input({ label, value, onChange, type = 'text', disabled = false, required = false }: { label: string; value: string | number | null | undefined; onChange?: (v: string) => void; type?: string; disabled?: boolean; required?: boolean }) {
-  return <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 600, color: '#344256' }}>{label}{required && <span style={{ color: '#d14343' }}> *</span>}
-    <input type={type} value={value ?? ''} disabled={disabled} onChange={e => onChange?.(e.target.value)} style={{ padding: '9px 10px', border: '1px solid #cfd8e6', borderRadius: 6, fontWeight: 400 }} /></label>
+function Input({ label, value, onChange, type = 'text', disabled = false, required = false, hint }: { label: string; value: string | number | null | undefined; onChange?: (v: string) => void; type?: string; disabled?: boolean; required?: boolean; hint?: string }) {
+  return <label style={{ display: 'grid', gap: 5, fontSize: 14, fontWeight: 600, color: '#344256' }}>
+    <span>{label}{required && <span style={{ color: '#d14343' }}> *</span>}</span>
+    <input type={type} value={value ?? ''} disabled={disabled} onChange={e => onChange?.(e.target.value)}
+      style={{ padding: '10px 12px', border: '1px solid #cfd8e6', borderRadius: 6, fontWeight: 400, fontSize: 14, background: disabled ? '#f1f5f9' : undefined }} />
+    {hint && <span style={{ fontSize: 12, color: '#94a3b8', fontWeight: 400 }}>{hint}</span>}
+  </label>
 }
 function Select({ label, value, onChange, options, disabled = false }: { label: string; value: string | number | null | undefined; onChange: (v: string) => void; options: [string | number, string][]; disabled?: boolean }) {
-  return <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 600, color: '#344256' }}>{label}
-    <select value={value ?? ''} disabled={disabled} onChange={e => onChange(e.target.value)} style={{ padding: '9px 10px', border: '1px solid #cfd8e6', borderRadius: 6, fontWeight: 400 }}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+  return <label style={{ display: 'grid', gap: 5, fontSize: 14, fontWeight: 600, color: '#344256' }}>{label}
+    <select value={value ?? ''} disabled={disabled} onChange={e => onChange(e.target.value)}
+      style={{ padding: '10px 12px', border: '1px solid #cfd8e6', borderRadius: 6, fontWeight: 400, fontSize: 14, background: disabled ? '#f1f5f9' : undefined }}>
+      {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+    </select>
+  </label>
 }
+
+// Searchable country dropdown
+function CountrySelect({ label, value, onChange, required }: { label: string; value: string | undefined; onChange: (country: string, currency: string) => void; required?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const ref = useRef<HTMLDivElement>(null)
+  const filtered = COUNTRIES.filter(c => c.name.toLowerCase().includes(q.toLowerCase()))
+  useEffect(() => {
+    const handler = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
+  const selected = COUNTRIES.find(c => c.name === value)
+  return <div ref={ref} style={{ display: 'grid', gap: 5, fontSize: 14, fontWeight: 600, color: '#344256', position: 'relative' }}>
+    <span>{label}{required && <span style={{ color: '#d14343' }}> *</span>}</span>
+    <button type="button" onClick={() => { setOpen(o => !o); setQ('') }}
+      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', border: '1px solid #cfd8e6', borderRadius: 6, fontWeight: 400, fontSize: 14, background: '#fff', cursor: 'pointer', textAlign: 'left' }}>
+      <span style={{ color: selected ? '#1e293b' : '#94a3b8' }}>{selected ? selected.name : 'Select country…'}</span>
+      <ChevronDown size={15} style={{ color: '#94a3b8', flexShrink: 0 }} />
+    </button>
+    {open && <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 100, background: '#fff', border: '1px solid #cfd8e6', borderRadius: 8, boxShadow: '0 8px 24px #0001', marginTop: 4 }}>
+      <div style={{ padding: '8px 10px', borderBottom: '1px solid #f0f4f8' }}>
+        <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search country…"
+          style={{ width: '100%', padding: '7px 10px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, boxSizing: 'border-box' }} />
+      </div>
+      <div style={{ maxHeight: 200, overflowY: 'auto' }}>
+        {filtered.length === 0 && <div style={{ padding: '10px 14px', fontSize: 13, color: '#94a3b8' }}>No countries found</div>}
+        {filtered.map(c => <button key={c.name} type="button"
+          onClick={() => { onChange(c.name, c.currency); setOpen(false); setQ('') }}
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '9px 14px', border: 'none', background: c.name === value ? '#eff6ff' : 'transparent', cursor: 'pointer', fontSize: 14, textAlign: 'left', color: c.name === value ? '#1d4ed8' : '#1e293b', fontWeight: c.name === value ? 600 : 400 }}>
+          <span>{c.name}</span>
+          <span style={{ fontSize: 12, color: '#94a3b8' }}>{c.code}</span>
+        </button>)}
+      </div>
+    </div>}
+  </div>
+}
+
+// Confirmation/prompt dialog — replaces browser confirm/prompt
+function ConfirmDialog({ title, message, confirmLabel = 'Confirm', danger = false, withInput, inputLabel, inputRequired, onConfirm, onCancel }: {
+  title: string; message: string; confirmLabel?: string; danger?: boolean;
+  withInput?: boolean; inputLabel?: string; inputRequired?: boolean;
+  onConfirm: (value?: string) => void; onCancel: () => void
+}) {
+  const [value, setValue] = useState('')
+  const disabled = !!(withInput && inputRequired && !value.trim())
+  return <div className="modal-backdrop" role="presentation">
+    <div className="modal" role="dialog" aria-modal="true" style={{ width: 'min(480px,100%)', maxHeight: '90vh', overflow: 'auto' }}>
+      <div className="modal-head"><h2>{title}</h2><button type="button" onClick={onCancel} aria-label="Close"><X size={20} /></button></div>
+      <div className="modal-body" style={{ display: 'grid', gap: 12 }}>
+        <p style={{ margin: 0, fontSize: 14, color: '#475569', lineHeight: 1.6 }}>{message}</p>
+        {withInput && <Input label={inputLabel ?? 'Reason'} required={inputRequired} value={value} onChange={setValue} />}
+      </div>
+      <div className="modal-foot">
+        <button type="button" className="secondary-btn" onClick={onCancel}>Cancel</button>
+        <button type="button" className={danger ? 'danger-btn' : 'primary-btn'} disabled={disabled} onClick={() => onConfirm(withInput ? value : undefined)}>{confirmLabel}</button>
+      </div>
+    </div>
+  </div>
+}
+
 const Head = ({ title, onAdd, addLabel }: { title: string; onAdd?: () => void; addLabel: string }) =>
-  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}><h2 style={{ color: '#b91c1c', fontSize: 17, fontWeight: 600, margin: 0 }}>{title}</h2>{onAdd && <button className="primary-btn" onClick={onAdd}><Plus size={15} /> {addLabel}</button>}</div>
+  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
+    <h2 style={{ color: '#b91c1c', fontSize: 19, fontWeight: 700, margin: 0 }}>{title}</h2>
+    {onAdd && <button className="primary-btn" onClick={onAdd}><Plus size={15} /> {addLabel}</button>}
+  </div>
 
 function useSave(resource: string, close: () => void, reload: () => void, onSuccess?: (message: string) => void) {
   const [saving, setSaving] = useState(false); const [error, setError] = useState('')
@@ -57,67 +147,243 @@ async function confirmDelete(resource: string, id: number, what: string, setErro
 }
 
 /* ---------------- Organizations ---------------- */
-export function OrganizationsPage({ currentUser, onViewProfile, editRequested, onEditRequestHandled }: { currentUser: AuthUser | null; onViewProfile?: (id: number) => void; editRequested?: Partial<Org> | null; onEditRequestHandled?: () => void }) {
+export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, editRequested, onEditRequestHandled }: { currentUser: AuthUser | null; onViewProfile?: (id: number) => void; onAddNew?: () => void; editRequested?: Partial<Org> | null; onEditRequestHandled?: () => void }) {
   const isAdmin = currentUser?.role === 'admin' || currentUser?.roles?.includes('admin') === true
-  const { rows, error, setError, loading, reload } = useList<Org>('organizations')
-  const [edit, setEdit] = useState<Partial<Org> | null>(null)
-  useEffect(() => { if (editRequested) { setEdit(editRequested); onEditRequestHandled?.() } }, [editRequested, onEditRequestHandled])
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
-  const [countryFilter, setCountryFilter] = useState('')
-  const [cityFilter, setCityFilter] = useState('')
-  const [currencyFilter, setCurrencyFilter] = useState('')
-  const [subscriptionFilter, setSubscriptionFilter] = useState('')
-  const [renewalFrom, setRenewalFrom] = useState('')
-  const [renewalTo, setRenewalTo] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [limit, setLimit] = useState(10)
+  const [rows, setRows] = useState<Org[]>([])
+  const [total, setTotal] = useState(0)
+  const [totalPages, setTotalPages] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [edit, setEdit] = useState<Partial<Org> | null>(null)
+  const [archiveTarget, setArchiveTarget] = useState<Org | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Org | null>(null)
+  useEffect(() => { if (editRequested) { setEdit(editRequested); onEditRequestHandled?.() } }, [editRequested, onEditRequestHandled])
+
+  useEffect(() => {
+    const t = setTimeout(() => { setDebouncedSearch(search); setPage(1) }, 350)
+    return () => clearTimeout(t)
+  }, [search])
+
+  const reload = useCallback(() => {
+    setLoading(true)
+    master.listPaged<Org>('organizations', { q: debouncedSearch, page, limit })
+      .then(r => { setRows(r.data); setTotal(r.total); setTotalPages(r.totalPages); setError('') })
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false))
+  }, [debouncedSearch, page, limit])
+  useEffect(reload, [reload])
+
   const save = useSave('organizations', () => setEdit(null), reload, setNotice)
   const set = (k: keyof Org) => (v: string) => setEdit(e => ({ ...e, [k]: v }))
-  const filtered = rows.filter(org => `${org.OrgCode ?? ''} ${org.Name} ${org.AddLine1 ?? ''} ${org.City ?? ''} ${org.Country ?? ''} ${org.Phone ?? ''} ${org.Email ?? ''}`.toLowerCase().includes(search.toLowerCase()))
-    .filter(org => statusFilter === '' || String(org.Status ?? 1) === statusFilter)
-    .filter(org => !countryFilter || org.Country === countryFilter)
-    .filter(org => !cityFilter || org.City === cityFilter)
-    .filter(org => !currencyFilter || org.Currency === currencyFilter)
-    .filter(org => !subscriptionFilter || (org.SubscStatus || 'Active') === subscriptionFilter)
-    .filter(org => !renewalFrom || String(org.SubscRenewDate ?? org.EndDateSubsc ?? '').slice(0, 10) >= renewalFrom)
-    .filter(org => !renewalTo || String(org.SubscRenewDate ?? org.EndDateSubsc ?? '').slice(0, 10) <= renewalTo)
-  const exportFiltered = () => {
-    const cols: (keyof Org)[] = ['OrgCode', 'Name', 'AddLine1', 'City', 'Country', 'Phone', 'Email', 'Currency', 'Status', 'SubscStatus', 'EndDateSubsc']
-    const quote = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
-    const csv = [cols.map(quote).join(','), ...filtered.map(org => cols.map(key => quote(org[key])).join(','))].join('\r\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-    const link = document.createElement('a'); link.href = url; link.download = 'organizations.csv'; link.click(); URL.revokeObjectURL(url)
+
+  const exportAll = async () => {
+    try {
+      const r = await master.listPaged<Org>('organizations', { q: debouncedSearch, page: 1, limit: 9999 })
+      const cols: (keyof Org)[] = ['OrgCode', 'Name', 'AddLine1', 'City', 'Country', 'Phone', 'Email', 'Currency', 'Status', 'SubscStatus', 'EndDateSubsc']
+      const quote = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+      const csv = [cols.map(quote).join(','), ...r.data.map(org => cols.map(key => quote(org[key])).join(','))].join('\r\n')
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+      const link = document.createElement('a'); link.href = url; link.download = 'organizations.csv'; link.click(); URL.revokeObjectURL(url)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not export') }
   }
-  const archive = async (org: Org) => {
+
+  const doArchive = async (org: Org, reason?: string) => {
     const nextStatus = org.Status === 2 ? 1 : 2
     const label = nextStatus === 2 ? 'archive' : 'restore'
-    if (!window.confirm(`${label[0].toUpperCase()}${label.slice(1)} ${org.Name}?`)) return
-    const reason = nextStatus === 2 ? window.prompt(`Why are you archiving ${org.Name}?`)?.trim() : ''
-    if (nextStatus === 2 && !reason) return
-    try { await master.save('organizations', org.OrganizationID, { Status: nextStatus, ArchiveReason: reason }); setNotice(`${org.Name} ${label}d successfully.`); reload() }
-    catch (e) { setError(e instanceof Error ? e.message : `Could not ${label} organization`) }
+    try {
+      await master.save('organizations', org.OrganizationID, { Status: nextStatus, ArchiveReason: reason ?? '' })
+      setNotice(`${org.Name} ${label}d successfully.`); setArchiveTarget(null); reload()
+    } catch (e) { setError(e instanceof Error ? e.message : `Could not ${label} organization`) }
   }
+
+  const doDelete = async (org: Org) => {
+    try {
+      await master.remove('organizations', org.OrganizationID)
+      setNotice(`${org.Name} deleted.`); setDeleteTarget(null); reload()
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not delete organization') }
+  }
+
+  const start = (page - 1) * limit + 1
+  const end = Math.min(page * limit, total)
+
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    <Head title="Manage Organizations" addLabel="New Organization" onAdd={isAdmin ? () => setEdit({ Status: 1 }) : undefined} />
-    {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
-    {notice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{notice}</div>}
-    <div className="toolbar"><label className="search"><input aria-label="Search organizations" placeholder="Search code, name, address, city, country, phone, or email" value={search} onChange={e => setSearch(e.target.value)} /></label><Select label="Status" value={statusFilter} onChange={setStatusFilter} options={[["", "All statuses"], ["1", "Active"], ["0", "Inactive"], ["2", "Archived"]]} /><Select label="Country" value={countryFilter} onChange={setCountryFilter} options={[ ["", "All countries"], ...Array.from(new Set(rows.map(o => o.Country).filter(Boolean))).sort().map<[string, string]>(v => [v!, v!]) ]} /><Select label="City" value={cityFilter} onChange={setCityFilter} options={[ ["", "All cities"], ...Array.from(new Set(rows.map(o => o.City).filter(Boolean))).sort().map<[string, string]>(v => [v!, v!]) ]} /><Select label="Currency" value={currencyFilter} onChange={setCurrencyFilter} options={[ ["", "All currencies"], ...Array.from(new Set(rows.map(o => o.Currency).filter(Boolean))).sort().map<[string, string]>(v => [v!, v!]) ]} /><Select label="Subscription" value={subscriptionFilter} onChange={setSubscriptionFilter} options={[ ["", "All subscription statuses"], ...["Active", "Due soon", "Expired", "Cancelled"].map<[string, string]>(v => [v, v]) ]} /><Input label="Renewal from" type="date" value={renewalFrom} onChange={setRenewalFrom} /><Input label="Renewal to" type="date" value={renewalTo} onChange={setRenewalTo} /><button className="secondary-btn" onClick={exportFiltered}>Export</button><button className="secondary-btn" onClick={reload}>Refresh</button></div>
-    <DataTable data={filtered.map(o => ({ ...o, cityCountry: [o.City, o.Country].filter(Boolean).join(' / '), phoneEmail: [o.Phone, o.Email].filter(Boolean).join(' / '), statusLabel: o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active' }))} columns={[{key:'OrgCode',label:'Code'},{key:'Name',label:'Name'},{key:'AddLine1',label:'Address'},{key:'cityCountry',label:'City / Country'},{key:'phoneEmail',label:'Phone / Email'},{key:'Currency',label:'Currency'},{key:'EndDateSubsc',label:'Subscription end',render:v=>v?.slice(0,10) ?? '—'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,o)=><div style={{whiteSpace:'nowrap'}}>{onViewProfile && <button className="edit-btn" onClick={() => onViewProfile(o.OrganizationID)}>View</button>}{isAdmin && <><button className="edit-btn" onClick={() => setEdit(o)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={() => void archive(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button><button className="edit-btn" onClick={() => confirmDelete('organizations', o.OrganizationID, o.Name, setError, reload)}><Trash2 size={14}/> Delete permanently</button></>}</div>}] } pageSize={25} emptyMessage={loading ? 'Loading organizations…' : 'No organizations match these filters.'}/>
+    <Head title="Manage Organizations" addLabel="New Organization" onAdd={isAdmin ? onAddNew : undefined} />
+    {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12, fontSize: 14 }}>{error}</div>}
+    {notice && <div role="status" style={{ color: '#047857', marginBottom: 12, fontSize: 14 }}>{notice}</div>}
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+      <label className="search" style={{ flex: '1 1 260px' }}>
+        <input aria-label="Search organizations" placeholder="Search code, name, address, city, country, phone, or email" value={search} onChange={e => setSearch(e.target.value)} style={{ fontSize: 14 }} />
+      </label>
+      <button className="secondary-btn" onClick={exportAll}>Export</button>
+      <button className="secondary-btn" onClick={reload}>Refresh</button>
+    </div>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 14, color: '#6b7280' }}>
+      <span>{total > 0 ? `Showing ${start} to ${end} of ${total} entries` : loading ? 'Loading…' : 'No organizations found'}</span>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, fontSize: 14 }}>
+        Rows per page:
+        <select value={limit} onChange={e => { setLimit(Number(e.target.value)); setPage(1) }} style={{ padding: '5px 10px', border: '1px solid #cfd8e6', borderRadius: 6, fontSize: 14 }}>
+          {[5, 10, 15, 20].map(n => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+    </div>
+    <DataTable data={rows.map(o => ({ ...o, cityCountry: [o.City, o.Country].filter(Boolean).join(' / '), phoneEmail: [o.Phone, o.Email].filter(Boolean).join(' / '), statusLabel: o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active' }))} columns={[{key:'OrgCode',label:'Code'},{key:'Name',label:'Name'},{key:'AddLine1',label:'Address'},{key:'cityCountry',label:'City / Country'},{key:'phoneEmail',label:'Phone / Email'},{key:'Currency',label:'Currency'},{key:'EndDateSubsc',label:'Subscription end',render:v=>v?.slice(0,10) ?? '—'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,o)=><div style={{whiteSpace:'nowrap'}}>{onViewProfile && <button className="edit-btn" onClick={() => onViewProfile(o.OrganizationID)}>View</button>}{isAdmin && <><button className="edit-btn" onClick={() => setEdit(o)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={() => setArchiveTarget(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button><button className="edit-btn" style={{color:'#b91c1c'}} onClick={() => setDeleteTarget(o)}><Trash2 size={14}/> Delete</button></>}</div>}] } pageSize={limit} emptyMessage={loading ? 'Loading organizations…' : 'No organizations match your search.'} />
+    {totalPages > 1 && (
+      <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 16, flexWrap: 'wrap' }}>
+        <button className="pagination-btn" disabled={page === 1} onClick={() => setPage(1)}>«</button>
+        <button className="pagination-btn" disabled={page === 1} onClick={() => setPage(p => p - 1)}>‹ Prev</button>
+        {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+          let p: number
+          if (totalPages <= 5) p = i + 1
+          else if (page <= 3) p = i + 1
+          else if (page >= totalPages - 2) p = totalPages - 4 + i
+          else p = page - 2 + i
+          return <button key={p} className={`pagination-btn${page === p ? ' active' : ''}`} onClick={() => setPage(p)}>{p}</button>
+        })}
+        <button className="pagination-btn" disabled={page === totalPages} onClick={() => setPage(p => p + 1)}>Next ›</button>
+        <button className="pagination-btn" disabled={page === totalPages} onClick={() => setPage(totalPages)}>»</button>
+      </div>
+    )}
   </section>
-    {edit && <Modal title={edit.OrganizationID ? 'Edit Organization' : 'New Organization'} onClose={() => setEdit(null)} saving={save.saving} disabled={!edit.Name?.trim() || !edit.AddLine1?.trim() || !edit.City?.trim() || !edit.Country?.trim() || !edit.Currency?.trim() || !edit.Phone?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(edit.Email || '')} error={save.error} onSave={() => save.run(edit.OrganizationID ?? null, edit)}>
-      <Input label="Name" required value={edit.Name} onChange={set('Name')} /><Input label="Organization code" value={edit.OrgCode} onChange={set('OrgCode')} />
-      <Input label="Address line 1" required value={edit.AddLine1} onChange={set('AddLine1')} /><Input label="Address line 2" value={edit.AddLine2} onChange={set('AddLine2')} />
-      <Input label="Postal / PIN code" value={edit.Pin} onChange={set('Pin')} /><Input label="City" required value={edit.City} onChange={set('City')} /><Input label="Country" required value={edit.Country} onChange={set('Country')} />
-      <Input label="Currency" required value={edit.Currency} onChange={set('Currency')} /><Input label="Phone" required value={edit.Phone} onChange={set('Phone')} /><Input label="Email" required type="email" value={edit.Email} onChange={set('Email')} /><Input label="Website" value={edit.Website} onChange={set('Website')} />
-      <Select label="Payment frequency" value={edit.PayFreq ?? ''} onChange={set('PayFreq')} options={[['', 'Select frequency'], ['Monthly', 'Monthly'], ['Quarterly', 'Quarterly'], ['Half Yearly', 'Half-yearly'], ['Yearly', 'Yearly'], ['Custom', 'Custom']]} />
-      <Input label="Primary contact name" value={edit.pContactName} onChange={set('pContactName')} /><Input label="Primary contact email" type="email" value={edit.pContactEmail} onChange={set('pContactEmail')} /><Input label="Primary contact phone" value={edit.pContactPhone} onChange={set('pContactPhone')} />
-      <Input label="Secondary contact name" value={edit.sContactName} onChange={set('sContactName')} /><Input label="Secondary contact email" type="email" value={edit.sContactEmail} onChange={set('sContactEmail')} /><Input label="Secondary contact phone" value={edit.sContactPhone} onChange={set('sContactPhone')} />
-      <Input label="Subscription duration (years)" type="number" value={edit.NoOfSubsYears} onChange={set('NoOfSubsYears')} /><Input label="Subscription amount" type="number" value={edit.SubAmount} onChange={set('SubAmount')} />
-      <Input label="Subscription start" type="date" value={edit.StartDateSubsc?.slice(0, 10)} onChange={set('StartDateSubsc')} /><Input label="Subscription end" type="date" value={edit.EndDateSubsc?.slice(0, 10)} onChange={set('EndDateSubsc')} /><Input label="Renewal date" type="date" value={edit.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} />
-      <Select label="Subscription status" value={edit.SubscStatus ?? 'Active'} onChange={set('SubscStatus')} options={['Active', 'Due soon', 'Expired', 'Cancelled'].map(value => [value, value])} />
-      <Select label="Status" value={edit.Status ?? 1} onChange={set('Status')} options={[[1, 'Active'], [0, 'Inactive'], [2, 'Archived']]} /><Input label="Reason for deactivation/archive" value={edit.ArchiveReason} onChange={set('ArchiveReason')} /><Input label="Internal comments" value={edit.Comments} onChange={set('Comments')} />
-    </Modal>}
+
+  {/* Edit modal */}
+  {edit && edit.OrganizationID && <Modal title="Edit Organization" onClose={() => setEdit(null)} saving={save.saving}
+    disabled={!edit.Name?.trim() || !edit.AddLine1?.trim() || !edit.City?.trim() || !edit.Country?.trim() || !edit.Currency?.trim() || !edit.Phone?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(edit.Email || '')}
+    error={save.error} onSave={() => save.run(edit.OrganizationID ?? null, edit)}>
+    <Input label="Name" required value={edit.Name} onChange={set('Name')} />
+    <Input label="Organization code" value={edit.OrgCode} disabled hint="Auto-generated — not editable" />
+    <Input label="Address line 1" required value={edit.AddLine1} onChange={set('AddLine1')} />
+    <Input label="Address line 2" value={edit.AddLine2} onChange={set('AddLine2')} />
+    <Input label="Postal / PIN code" value={edit.Pin} onChange={set('Pin')} />
+    <Input label="City" required value={edit.City} onChange={set('City')} />
+    <CountrySelect label="Country" required value={edit.Country} onChange={(country, currency) => setEdit(e => ({ ...e, Country: country, Currency: currency }))} />
+    <Input label="Currency" required value={edit.Currency} onChange={set('Currency')} />
+    <Input label="Phone" required value={edit.Phone} onChange={set('Phone')} />
+    <Input label="Email" required type="email" value={edit.Email} onChange={set('Email')} />
+    <Input label="Website" value={edit.Website} onChange={set('Website')} />
+    <Select label="Payment frequency" value={edit.PayFreq ?? ''} onChange={set('PayFreq')} options={[['', 'Select frequency'], ['Monthly', 'Monthly'], ['Quarterly', 'Quarterly'], ['Half Yearly', 'Half-yearly'], ['Yearly', 'Yearly'], ['Custom', 'Custom']]} />
+    <Input label="Primary contact name" value={edit.pContactName} onChange={set('pContactName')} />
+    <Input label="Primary contact email" type="email" value={edit.pContactEmail} onChange={set('pContactEmail')} />
+    <Input label="Primary contact phone" value={edit.pContactPhone} onChange={set('pContactPhone')} />
+    <Input label="Subscription duration (years)" type="number" value={edit.NoOfSubsYears} onChange={set('NoOfSubsYears')} />
+    <Input label="Subscription amount" type="number" value={edit.SubAmount} onChange={set('SubAmount')} />
+    <Input label="Subscription start" type="date" value={edit.StartDateSubsc?.slice(0, 10)} onChange={set('StartDateSubsc')} />
+    <Input label="Subscription end" type="date" value={edit.EndDateSubsc?.slice(0, 10)} onChange={set('EndDateSubsc')} />
+    <Input label="Renewal date" type="date" value={edit.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} />
+    <Select label="Subscription status" value={edit.SubscStatus ?? 'Active'} onChange={set('SubscStatus')} options={['Active', 'Due soon', 'Expired', 'Cancelled'].map(v => [v, v] as [string, string])} />
+    <Select label="Status" value={edit.Status ?? 1} onChange={set('Status')} options={[[1, 'Active'], [0, 'Inactive'], [2, 'Archived']]} />
+    <Input label="Reason for deactivation/archive" value={edit.ArchiveReason} onChange={set('ArchiveReason')} />
+    <Input label="Internal comments" value={edit.Comments} onChange={set('Comments')} />
+  </Modal>}
+
+  {/* Archive / Restore dialog */}
+  {archiveTarget && (archiveTarget.Status === 2
+    ? <ConfirmDialog title={`Restore ${archiveTarget.Name}`} message={`This will restore "${archiveTarget.Name}" to Active status.`} confirmLabel="Restore" onCancel={() => setArchiveTarget(null)} onConfirm={() => void doArchive(archiveTarget)} />
+    : <ConfirmDialog title={`Archive ${archiveTarget.Name}`} message={`Archiving will mark this organization as inactive. Enter a reason to continue.`} confirmLabel="Archive" danger withInput inputLabel="Reason for archiving" inputRequired onCancel={() => setArchiveTarget(null)} onConfirm={reason => void doArchive(archiveTarget, reason)} />
+  )}
+
+  {/* Delete dialog */}
+  {deleteTarget && <ConfirmDialog title={`Delete ${deleteTarget.Name}`}
+    message={`Permanently delete "${deleteTarget.Name}"? This is irreversible and only allowed when no dependent records exist (users, buildings, tenants, etc.).`}
+    confirmLabel="Delete permanently" danger onCancel={() => setDeleteTarget(null)} onConfirm={() => void doDelete(deleteTarget)} />}
   </div>
+}
+
+/* ---------------- New Organization Page ---------------- */
+export function OrganizationNewPage({ currentUser, onBack, onSaved }: { currentUser: AuthUser | null; onBack: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState<Partial<Org>>({ Status: 1, SubscStatus: 'Active' })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const set = (k: keyof Org) => (v: string) => setForm(f => ({ ...f, [k]: v }))
+  const isValid = !!(form.Name?.trim() && form.AddLine1?.trim() && form.City?.trim() && form.Country?.trim() && form.Currency?.trim() && form.Phone?.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.Email || ''))
+
+  const handleSave = async () => {
+    setSaving(true); setError('')
+    try { await master.save('organizations', null, form); onSaved() }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not save') }
+    finally { setSaving(false) }
+  }
+
+  const sectionStyle: React.CSSProperties = { background: '#f8fafc', borderRadius: 10, padding: 20, border: '1px solid #e5eaf1' }
+  const sectionLabel: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: '#64748b', letterSpacing: 1, marginBottom: 14, textTransform: 'uppercase' }
+  const grid2: React.CSSProperties = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }
+  const span2: React.CSSProperties = { gridColumn: '1 / -1' }
+
+  return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+      <h2 style={{ color: '#b91c1c', fontSize: 19, fontWeight: 700, margin: 0 }}>New Organization</h2>
+      <button className="secondary-btn" onClick={onBack}>← Back to Organizations</button>
+    </div>
+    {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 16, padding: '10px 14px', background: '#fef2f2', borderRadius: 6, fontSize: 14 }}>{error}</div>}
+    <div style={{ display: 'grid', gap: 18, maxWidth: 760, margin: '0 auto' }}>
+
+      <div style={sectionStyle}>
+        <div style={sectionLabel}>Basic Information</div>
+        <div style={grid2}>
+          <div style={span2}><Input label="Organization name" required value={form.Name} onChange={set('Name')} /></div>
+          <div>
+            <Input label="Organization code" value={form.OrgCode} disabled
+              hint={`Auto-generated on save (e.g. CA${COUNTRIES.find(c => c.name === form.Country)?.code ?? 'QAT'}ORG00000001)`} />
+          </div>
+          <Input label="Phone" required value={form.Phone} onChange={set('Phone')} />
+          <div style={span2}><Input label="Email" required type="email" value={form.Email} onChange={set('Email')} /></div>
+          <Input label="Website" value={form.Website} onChange={set('Website')} />
+        </div>
+      </div>
+
+      <div style={sectionStyle}>
+        <div style={sectionLabel}>Address</div>
+        <div style={grid2}>
+          <div style={span2}><Input label="Address line 1" required value={form.AddLine1} onChange={set('AddLine1')} /></div>
+          <Input label="Address line 2" value={form.AddLine2} onChange={set('AddLine2')} />
+          <Input label="Postal / PIN code" value={form.Pin} onChange={set('Pin')} />
+          <Input label="City" required value={form.City} onChange={set('City')} />
+          <CountrySelect label="Country" required value={form.Country}
+            onChange={(country, currency) => setForm(f => ({ ...f, Country: country, Currency: currency }))} />
+          <Input label="Currency" required value={form.Currency} onChange={set('Currency')} hint="Auto-filled when country is selected" />
+        </div>
+      </div>
+
+      <div style={sectionStyle}>
+        <div style={sectionLabel}>Primary Contact</div>
+        <div style={grid2}>
+          <Input label="Contact name" value={form.pContactName} onChange={set('pContactName')} />
+          <Input label="Contact phone" value={form.pContactPhone} onChange={set('pContactPhone')} />
+          <div style={span2}><Input label="Contact email" type="email" value={form.pContactEmail} onChange={set('pContactEmail')} /></div>
+        </div>
+      </div>
+
+      <div style={sectionStyle}>
+        <div style={sectionLabel}>Subscription</div>
+        <div style={grid2}>
+          <Select label="Payment frequency" value={form.PayFreq ?? ''} onChange={set('PayFreq')} options={[['', 'Select frequency'], ['Monthly', 'Monthly'], ['Quarterly', 'Quarterly'], ['Half Yearly', 'Half-yearly'], ['Yearly', 'Yearly'], ['Custom', 'Custom']]} />
+          <Input label="Subscription duration (years)" type="number" value={form.NoOfSubsYears} onChange={set('NoOfSubsYears')} />
+          <Input label="Subscription amount" type="number" value={form.SubAmount} onChange={set('SubAmount')} />
+          <Select label="Subscription status" value={form.SubscStatus ?? 'Active'} onChange={set('SubscStatus')} options={['Active', 'Due soon', 'Expired', 'Cancelled'].map(v => [v, v] as [string, string])} />
+          <Input label="Subscription start" type="date" value={form.StartDateSubsc?.slice(0, 10)} onChange={set('StartDateSubsc')} />
+          <Input label="Subscription end" type="date" value={form.EndDateSubsc?.slice(0, 10)} onChange={set('EndDateSubsc')} />
+          <Input label="Renewal date" type="date" value={form.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} />
+        </div>
+      </div>
+
+      <div style={sectionStyle}>
+        <div style={sectionLabel}>Status & Notes</div>
+        <div style={grid2}>
+          <Select label="Status" value={form.Status ?? 1} onChange={set('Status')} options={[[1, 'Active'], [0, 'Inactive'], [2, 'Archived']]} />
+          <Input label="Internal comments" value={form.Comments} onChange={set('Comments')} />
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', paddingTop: 4 }}>
+        <button className="secondary-btn" onClick={onBack} disabled={saving}>Cancel</button>
+        <button className="primary-btn" onClick={handleSave} disabled={saving || !isValid}>{saving ? 'Saving…' : 'Create Organization'}</button>
+      </div>
+    </div>
+  </section></div>
 }
 
 /* ---------------- Roles ---------------- */
