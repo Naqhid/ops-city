@@ -220,25 +220,20 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, editRe
     <PageActions addLabel="New Organization" onAdd={isAdmin ? onAddNew : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12, fontSize: 14 }}>{error}</div>}
     {notice && <div role="status" style={{ color: '#047857', marginBottom: 12, fontSize: 14 }}>{notice}</div>}
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
       <label className="search" style={{ flex: '1 1 260px' }}>
         <input aria-label="Search organizations" placeholder="Search code, name, address, city, country, phone, or email" value={search} onChange={e => setSearch(e.target.value)} style={{ fontSize: 14 }} />
       </label>
       <button className="secondary-btn" onClick={exportAll}>Export</button>
       <button className="secondary-btn" onClick={reload}>Refresh</button>
     </div>
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 14, color: '#6b7280' }}>
-      <span>{total > 0 ? `Showing ${start} to ${end} of ${total} entries` : loading ? 'Loading…' : 'No organizations found'}</span>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, fontSize: 14 }}>
-        Rows per page:
-        <select value={limit} onChange={e => { setLimit(Number(e.target.value)); setPage(1) }} style={{ padding: '5px 10px', border: '1px solid #cfd8e6', borderRadius: 6, fontSize: 14 }}>
-          {[5, 10, 15, 20].map(n => <option key={n} value={n}>{n}</option>)}
-        </select>
-      </label>
-    </div>
-    <DataTable data={rows.map(o => ({ ...o, cityCountry: [o.City, o.Country].filter(Boolean).join(' / '), phoneEmail: [o.Phone, o.Email].filter(Boolean).join(' / '), statusLabel: o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active' }))} columns={[{key:'OrgCode',label:'Code'},{key:'Name',label:'Name'},{key:'AddLine1',label:'Address'},{key:'cityCountry',label:'City / Country'},{key:'phoneEmail',label:'Phone / Email'},{key:'Currency',label:'Currency'},{key:'EndDateSubsc',label:'Subscription end',render:v=>v?.slice(0,10) ?? '—'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,o)=><div style={{whiteSpace:'nowrap'}}>{onViewProfile && <button className="edit-btn" onClick={() => onViewProfile(o.OrganizationID)}>View</button>}{isAdmin && <><button className="edit-btn" onClick={() => setEdit(o)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={() => setArchiveTarget(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button><button className="edit-btn" style={{color:'#b91c1c'}} onClick={() => setDeleteTarget(o)}><Trash2 size={14}/> Delete</button></>}</div>}] } pageSize={limit} searchable={false} emptyMessage={loading ? 'Loading organizations…' : 'No organizations match your search.'} />
+    <DataTable data={rows.map(o => ({ ...o, cityCountry: [o.City, o.Country].filter(Boolean).join(' / '), phoneEmail: [o.Phone, o.Email].filter(Boolean).join(' / '), statusLabel: o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active' }))} columns={[{key:'OrgCode',label:'Code'},{key:'Name',label:'Name'},{key:'AddLine1',label:'Address'},{key:'cityCountry',label:'City / Country'},{key:'phoneEmail',label:'Phone / Email'},{key:'Currency',label:'Currency'},{key:'EndDateSubsc',label:'Subscription end',render:v=>v?.slice(0,10) ?? '—'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,o)=><div style={{whiteSpace:'nowrap'}}>{onViewProfile && <button className="edit-btn" onClick={() => onViewProfile(o.OrganizationID)}>View</button>}{isAdmin && <><button className="edit-btn" onClick={() => setEdit(o)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={() => setArchiveTarget(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button><button className="edit-btn" style={{color:'#b91c1c'}} onClick={() => setDeleteTarget(o)}><Trash2 size={14}/> Delete</button></>}</div>}] }
+      pageSize={limit}
+      onPageSizeChange={v => { setLimit(v); setPage(1) }}
+      searchable={false}
+      emptyMessage={loading ? 'Loading organizations…' : 'No organizations match your search.'} />
     {totalPages > 1 && (
-      <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 16, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
         <button className="pagination-btn" disabled={page === 1} onClick={() => setPage(1)}>«</button>
         <button className="pagination-btn" disabled={page === 1} onClick={() => setPage(p => p - 1)}>‹ Prev</button>
         {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
@@ -494,15 +489,6 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
       </label>
       <button className="secondary-btn" onClick={reload}>Refresh</button>
     </div>
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 14, color: '#6b7280' }}>
-      <span>{loading ? 'Loading…' : `Showing ${Math.min(visible.length, roleLimit)} of ${visible.length} entries`}</span>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, fontSize: 14 }}>
-        Rows per page:
-        <select value={roleLimit} onChange={e => setRoleLimit(Number(e.target.value))} style={{ padding: '5px 10px', border: '1px solid #cfd8e6', borderRadius: 6, fontSize: 14 }}>
-          {[5, 10, 15, 20].map(n => <option key={n} value={n}>{n}</option>)}
-        </select>
-      </label>
-    </div>
     <DataTable
       data={visible.map(role => ({ ...role, identifier: String(role.id), statusLabel: role.is_active ? 'Active' : 'Archived', typeLabel: role.is_system ? 'System' : 'Custom' }))}
       columns={[
@@ -528,6 +514,7 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
         </div>}
       ]}
       pageSize={roleLimit}
+      onPageSizeChange={setRoleLimit}
       searchable={false}
       emptyMessage={loading?'Loading roles…':'No roles match your search.'}
     />
@@ -594,16 +581,7 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
       </label>
       <button className="secondary-btn" onClick={users.reload} disabled={users.loading}>Refresh</button>
     </div>
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 14, color: '#6b7280' }}>
-      <span>{users.loading ? 'Loading…' : `Showing ${Math.min(visibleUsers.length, userLimit)} of ${visibleUsers.length} entries`}</span>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, fontSize: 14 }}>
-        Rows per page:
-        <select value={userLimit} onChange={e => setUserLimit(Number(e.target.value))} style={{ padding: '5px 10px', border: '1px solid #cfd8e6', borderRadius: 6, fontSize: 14 }}>
-          {[5, 10, 15, 20].map(n => <option key={n} value={n}>{n}</option>)}
-        </select>
-      </label>
-    </div>
-    {users.loading ? <p>Loading users…</p> : users.rows.length === 0 ? <p>No users found.</p> : <DataTable data={visibleUsers} columns={[{key:"display_name",label:"Name",render:(_,u)=><>{u.display_name||u.username}</>},{key:"email",label:"Email"},{key:"username",label:"Username"},{key:"organizationLabel",label:"Organization"},{key:"roles",label:"Roles",render:(_,u)=>(u.roles?.length?u.roles:[u.role]).join(", ")},{key:"is_active",label:"Status",render:(_,u)=>u.is_active?"Active":"Inactive"},{key:"actions",label:"Actions",sortable:false,render:(_,u)=><div style={{whiteSpace:"nowrap"}}><button className="edit-btn" onClick={()=>setEdit({...u,password:""})}><Pencil size={14}/> Edit</button>{String(u.id)!==String(currentUser?.id)&&<> <button className="edit-btn" onClick={()=>void toggleUserStatus(u)}>{u.is_active?"Deactivate":"Activate"}</button></>}</div>}]} pageSize={userLimit} searchable={false} emptyMessage="No users found."/>}
+    {users.loading ? <p>Loading users…</p> : users.rows.length === 0 ? <p>No users found.</p> : <DataTable data={visibleUsers} columns={[{key:"display_name",label:"Name",render:(_,u)=><>{u.display_name||u.username}</>},{key:"email",label:"Email"},{key:"username",label:"Username"},{key:"organizationLabel",label:"Organization"},{key:"roles",label:"Roles",render:(_,u)=>(u.roles?.length?u.roles:[u.role]).join(", ")},{key:"is_active",label:"Status",render:(_,u)=>u.is_active?"Active":"Inactive"},{key:"actions",label:"Actions",sortable:false,render:(_,u)=><div style={{whiteSpace:"nowrap"}}><button className="edit-btn" onClick={()=>setEdit({...u,password:""})}><Pencil size={14}/> Edit</button>{String(u.id)!==String(currentUser?.id)&&<> <button className="edit-btn" onClick={()=>void toggleUserStatus(u)}>{u.is_active?"Deactivate":"Activate"}</button></>}</div>}]} pageSize={userLimit} onPageSizeChange={setUserLimit} searchable={false} emptyMessage="No users found."/>}
   </section>
     {edit && (() => {
       const assignedRoles = edit.roles ?? (edit.role ? [edit.role] : [])

@@ -44,6 +44,7 @@ type DataTableProps<T> = {
   columns: Column<T>[];
   searchable?: boolean;
   pageSize?: number;
+  onPageSizeChange?: (size: number) => void;
   onRowClick?: (row: T) => void;
   emptyMessage?: string;
 }
@@ -52,7 +53,8 @@ export function DataTable<T extends Record<string, any>>({
   data,
   columns,
   searchable = true,
-  pageSize = 25,
+  pageSize = 10,
+  onPageSizeChange,
   onRowClick,
   emptyMessage = 'No records found'
 }: DataTableProps<T>) {
@@ -61,9 +63,11 @@ export function DataTable<T extends Record<string, any>>({
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
+  // Reset to page 1 when data or pageSize changes
+  React.useEffect(() => { setCurrentPage(1) }, [data.length, pageSize]);
+
   const filteredAndSortedData = useMemo(() => {
     let result = [...data];
-
     if (searchQuery) {
       const query = searchQuery.toLowerCase();
       result = result.filter(row =>
@@ -73,25 +77,25 @@ export function DataTable<T extends Record<string, any>>({
         })
       );
     }
-
     if (sortColumn) {
       result.sort((a, b) => {
         const aVal = a[sortColumn as keyof T];
         const bVal = b[sortColumn as keyof T];
-        
         if (aVal === bVal) return 0;
-        
         const comparison = aVal < bVal ? -1 : 1;
         return sortDirection === 'asc' ? comparison : -comparison;
       });
     }
-
     return result;
   }, [data, searchQuery, sortColumn, sortDirection, columns]);
 
-  const totalPages = Math.ceil(filteredAndSortedData.length / pageSize);
-  const startIndex = (currentPage - 1) * pageSize;
+  const totalRows = filteredAndSortedData.length;
+  const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
   const paginatedData = filteredAndSortedData.slice(startIndex, startIndex + pageSize);
+  const startEntry = totalRows === 0 ? 0 : startIndex + 1;
+  const endEntry = Math.min(startIndex + pageSize, totalRows);
 
   const handleSort = (columnKey: string) => {
     if (sortColumn === columnKey) {
@@ -103,13 +107,19 @@ export function DataTable<T extends Record<string, any>>({
   };
 
   const getSortIcon = (columnKey: string) => {
-    if (sortColumn !== columnKey) {
-      return <ChevronsUpDown size={14} className="ml-1 text-slate-400" />;
-    }
-    return sortDirection === 'asc' 
+    if (sortColumn !== columnKey) return <ChevronsUpDown size={14} className="ml-1 text-slate-400" />;
+    return sortDirection === 'asc'
       ? <ChevronUp size={14} className="ml-1 text-slate-600" />
       : <ChevronDown size={14} className="ml-1 text-slate-600" />;
   };
+
+  // Build page number list (max 5 visible)
+  const pageNumbers = Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+    if (totalPages <= 5) return i + 1;
+    if (safePage <= 3) return i + 1;
+    if (safePage >= totalPages - 2) return totalPages - 4 + i;
+    return safePage - 2 + i;
+  });
 
   return (
     <div className="data-table-container">
@@ -121,17 +131,9 @@ export function DataTable<T extends Record<string, any>>({
               type="text"
               placeholder="Search..."
               value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(1);
-              }}
+              onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
               className="search-input"
             />
-          </div>
-          <div className="entries-info">
-            Showing {filteredAndSortedData.length > 0 ? startIndex + 1 : 0} to{' '}
-            {Math.min(startIndex + pageSize, filteredAndSortedData.length)} of{' '}
-            {filteredAndSortedData.length} entries
           </div>
         </div>
       )}
@@ -157,17 +159,11 @@ export function DataTable<T extends Record<string, any>>({
           <tbody>
             {paginatedData.length === 0 ? (
               <tr>
-                <td colSpan={columns.length} className="empty-state">
-                  {emptyMessage}
-                </td>
+                <td colSpan={columns.length} className="empty-state">{emptyMessage}</td>
               </tr>
             ) : (
               paginatedData.map((row, idx) => (
-                <tr
-                  key={idx}
-                  onClick={() => onRowClick?.(row)}
-                  className={onRowClick ? 'clickable' : ''}
-                >
+                <tr key={idx} onClick={() => onRowClick?.(row)} className={onRowClick ? 'clickable' : ''}>
                   {columns.map(col => (
                     <td key={String(col.key)}>
                       {col.render ? col.render(row[col.key as keyof T], row) : String(row[col.key as keyof T] ?? '')}
@@ -180,47 +176,69 @@ export function DataTable<T extends Record<string, any>>({
         </table>
       </div>
 
-      {totalPages > 1 && (
-        <div className="data-table-pagination">
+      {/* Unified footer: entries info + page buttons + rows-per-page */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginTop: 14, fontSize: 13, color: '#6b7280' }}>
+        <span style={{ whiteSpace: 'nowrap' }}>
+          Showing {startEntry} to {endEntry} of {totalRows} entries
+        </span>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
           <button
+            className="pagination-btn"
+            disabled={safePage === 1}
+            onClick={() => setCurrentPage(1)}
+            style={paginBtnStyle(false)}
+          >«</button>
+          <button
+            className="pagination-btn"
+            disabled={safePage === 1}
             onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-            disabled={currentPage === 1}
-            className="pagination-btn"
-          >
-            Previous
-          </button>
-          <div className="page-numbers">
-            {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-              let pageNum;
-              if (totalPages <= 5) {
-                pageNum = i + 1;
-              } else if (currentPage <= 3) {
-                pageNum = i + 1;
-              } else if (currentPage >= totalPages - 2) {
-                pageNum = totalPages - 4 + i;
-              } else {
-                pageNum = currentPage - 2 + i;
-              }
-              return (
-                <button
-                  key={pageNum}
-                  onClick={() => setCurrentPage(pageNum)}
-                  className={`pagination-btn ${currentPage === pageNum ? 'active' : ''}`}
-                >
-                  {pageNum}
-                </button>
-              );
-            })}
-          </div>
+            style={paginBtnStyle(false)}
+          >‹ Prev</button>
+          {pageNumbers.map(p => (
+            <button
+              key={p}
+              className="pagination-btn"
+              onClick={() => setCurrentPage(p)}
+              style={paginBtnStyle(p === safePage)}
+            >{p}</button>
+          ))}
           <button
-            onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-            disabled={currentPage === totalPages}
             className="pagination-btn"
-          >
-            Next
-          </button>
+            disabled={safePage === totalPages}
+            onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+            style={paginBtnStyle(false)}
+          >Next ›</button>
+          <button
+            className="pagination-btn"
+            disabled={safePage === totalPages}
+            onClick={() => setCurrentPage(totalPages)}
+            style={paginBtnStyle(false)}
+          >»</button>
         </div>
-      )}
+
+        {onPageSizeChange && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, whiteSpace: 'nowrap' }}>
+            Rows per page:
+            <select
+              value={pageSize}
+              onChange={e => { onPageSizeChange(Number(e.target.value)); setCurrentPage(1); }}
+              style={{ padding: '4px 8px', border: '1px solid #cfd8e6', borderRadius: 6, fontSize: 13 }}
+            >
+              {[5, 10, 15, 20].map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
     </div>
   );
+}
+
+function paginBtnStyle(active: boolean): React.CSSProperties {
+  return {
+    minWidth: 32, height: 32, padding: '0 8px', border: '1px solid #e2e8f0',
+    borderRadius: 6, fontSize: 13, fontWeight: active ? 700 : 400, cursor: 'pointer',
+    background: active ? '#2563eb' : '#fff', color: active ? '#fff' : '#374151',
+    transition: '.15s',
+  };
 }
