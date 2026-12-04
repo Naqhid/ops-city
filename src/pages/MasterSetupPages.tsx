@@ -40,9 +40,9 @@ function useList<T>(resource: string) {
   return { rows, error, setError, loading, reload }
 }
 
-function Modal({ title, onClose, onSave, saving, error, children, disabled = false }: { title: string; onClose: () => void; onSave: () => void; saving: boolean; error: string; children: React.ReactNode; disabled?: boolean }) {
+function Modal({ title, onClose, onSave, saving, error, children, disabled = false, wide = false }: { title: string; onClose: () => void; onSave: () => void; saving: boolean; error: string; children: React.ReactNode; disabled?: boolean; wide?: boolean }) {
   return <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-    <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={{ width: 'min(640px,100%)', maxHeight: '90vh', overflow: 'auto' }}>
+    <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={{ width: wide ? 'min(900px,96vw)' : 'min(640px,100%)', maxHeight: '90vh', overflow: 'auto' }}>
       <div className="modal-head"><h2>{title}</h2><button type="button" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
       <div className="modal-body" style={{ display: 'grid', gap: 12 }}>{error && <div role="alert" style={{ color: '#b91c1c', fontSize: 14 }}>{error}</div>}{children}</div>
       <div className="modal-foot"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button type="button" className="primary-btn" onClick={onSave} disabled={saving || disabled}>{saving ? 'Saving…' : 'Save'}</button></div>
@@ -131,6 +131,11 @@ const Head = ({ title, onAdd, addLabel }: { title: string; onAdd?: () => void; a
     {onAdd && <button className="primary-btn" onClick={onAdd}><Plus size={15} /> {addLabel}</button>}
   </div>
 
+// PageActions: shows only the action button — title is already in the breadcrumb
+const PageActions = ({ onAdd, addLabel }: { onAdd?: () => void; addLabel: string }) =>
+  onAdd ? <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 18 }}>
+    <button className="primary-btn" onClick={onAdd}><Plus size={15} /> {addLabel}</button>
+  </div> : null
 function useSave(resource: string, close: () => void, reload: () => void, onSuccess?: (message: string) => void) {
   const [saving, setSaving] = useState(false); const [error, setError] = useState('')
   const run = async (id: number | null, body: unknown) => { setSaving(true); setError(''); try { await master.save(resource, id, body); close(); reload(); onSuccess?.(`${resource.slice(0, -1)} saved successfully.`) } catch (e) { setError(e instanceof Error ? e.message : 'Could not save') } finally { setSaving(false) } }
@@ -212,7 +217,7 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, editRe
   const end = Math.min(page * limit, total)
 
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    <Head title="Manage Organizations" addLabel="New Organization" onAdd={isAdmin ? onAddNew : undefined} />
+    <PageActions addLabel="New Organization" onAdd={isAdmin ? onAddNew : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12, fontSize: 14 }}>{error}</div>}
     {notice && <div role="status" style={{ color: '#047857', marginBottom: 12, fontSize: 14 }}>{notice}</div>}
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
@@ -314,8 +319,7 @@ export function OrganizationNewPage({ currentUser, onBack, onSaved }: { currentU
   const span2: React.CSSProperties = { gridColumn: '1 / -1' }
 
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-      <h2 style={{ color: '#b91c1c', fontSize: 19, fontWeight: 700, margin: 0 }}>New Organization</h2>
+    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
       <button className="secondary-btn" onClick={onBack}>← Back to Organizations</button>
     </div>
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 16, padding: '10px 14px', background: '#fef2f2', borderRadius: 6, fontSize: 14 }}>{error}</div>}
@@ -480,10 +484,15 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
   }
   const protectsAdminIdentity = Boolean(edit?.is_system && edit.name === 'admin')
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    <Head title="Manage Roles" addLabel="New Role" onAdd={isAdmin ? openNew : undefined} />
+    <PageActions addLabel="New Role" onAdd={isAdmin ? openNew : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
     {roleNotice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{roleNotice}</div>}
-    <div className="toolbar"><label className="search"><input aria-label="Search roles" placeholder="Search role name or identifier" value={search} onChange={e => setSearch(e.target.value)} /></label><button className="secondary-btn" onClick={() => setSearch('')} disabled={!search}>Clear</button><button className="secondary-btn" onClick={reload}>Refresh</button></div>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+      <label className="search" style={{ flex: '1 1 260px' }}>
+        <input aria-label="Search roles" placeholder="Search role name or description…" value={search} onChange={e => setSearch(e.target.value)} style={{ fontSize: 14 }} />
+      </label>
+      <button className="secondary-btn" onClick={reload}>Refresh</button>
+    </div>
     <DataTable
       data={visible.map(role => ({ ...role, identifier: String(role.id), statusLabel: role.is_active ? 'Active' : 'Archived', typeLabel: role.is_system ? 'System' : 'Custom' }))}
       columns={[
@@ -512,7 +521,7 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
       emptyMessage={loading?'Loading roles…':'No roles match your search.'}
     />
   </section>
-    {edit && <Modal title={edit.id ? 'Edit Role' : 'New Role'} onClose={() => setEdit(null)} saving={saving || permissionLoading} disabled={!edit.name?.trim() || selectedPermissions.length === 0} error={roleError} onSave={saveRole}>
+    {edit && <Modal title={edit.id ? 'Edit Role' : 'New Role'} onClose={() => setEdit(null)} saving={saving || permissionLoading} disabled={!edit.name?.trim() || selectedPermissions.length === 0} error={roleError} onSave={saveRole} wide>
       <Input label="Role name (lowercase, underscores)" required value={edit.name} onChange={setRoleField('name')} disabled={protectsAdminIdentity} /><Input label="Description" value={edit.description} onChange={setRoleField('description')} />
       {edit.id && <Select label="Status" value={edit.is_active ?? 1} onChange={value => setEdit(current => ({ ...current, is_active: Number(value) }))} options={[[1, 'Active'], [0, 'Archived']]} disabled={protectsAdminIdentity} />}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}><button type="button" className="secondary-btn" onClick={() => setSelectedPermissions(permissionGroups.flatMap(([, permissions]) => permissions))}>Select all</button><button type="button" className="secondary-btn" onClick={() => setSelectedPermissions([])}>Clear all</button></div>
@@ -538,6 +547,12 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
   const orgName = (id: number | null) => orgs.rows.find(o => o.OrganizationID === id)?.Name ?? (id ? `#${id}` : 'â€”')
   const roleOptions: [string, string][] = roles.rows.filter(r => r.is_active && (isAdmin || r.name !== 'admin')).map(r => [r.name, r.name])
   const set = (k: keyof User | 'password') => (v: string) => setEdit(e => ({ ...e, [k]: v }))
+  const setEmail = (v: string) => setEdit(e => ({
+    ...e,
+    email: v,
+    // Auto-populate username from email prefix if username is blank or was previously auto-set
+    username: (!e?.username || e.username === (e?.email ?? '').split('@')[0]) ? v.split('@')[0] : e.username
+  }))
   const startNew = () => {
     const role = roleOptions.find(([n]) => n === 'viewer')?.[0] ?? roleOptions[0]?.[0] ?? ''
     setEdit({ role, roles: role ? [role] : [], organization_id: isAdmin ? null : currentUser?.organizationId ?? null, is_active: 1 })
@@ -554,28 +569,58 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
     try { await master.save('users', user.id, { is_active: active ? 1 : 0 }); setNotice(`${user.display_name || user.email} ${active ? 'activated' : 'deactivated'} successfully.`); users.reload() }
     catch (e) { users.setError(e instanceof Error ? e.message : 'Could not change user status') }
   }
-  const visibleUsers = users.rows.filter(user => !statusFilter || String(user.is_active) === statusFilter).map(user => ({...user, organizationLabel: orgName(user.organization_id)}))
+  const visibleUsers = users.rows
+    .filter(user => !statusFilter || `${user.display_name ?? ''} ${user.email} ${user.username}`.toLowerCase().includes(statusFilter.toLowerCase()))
+    .map(user => ({...user, organizationLabel: orgName(user.organization_id)}))
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    <Head title="Manage Users" addLabel="New User" onAdd={startNew} />
+    <PageActions addLabel="New User" onAdd={startNew} />
     {(users.error || roles.error) && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{users.error || roles.error}</div>}
     {notice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{notice}</div>}
-    <div className="toolbar"><Select label="Status" value={statusFilter} onChange={setStatusFilter} options={[["", "All statuses"], ["1", "Active"], ["0", "Inactive"]]} /><button className="secondary-btn" onClick={users.reload} disabled={users.loading}>Refresh</button></div>
-    {users.loading ? <p>Loading users…</p> : users.rows.length === 0 ? <p>No users found.</p> : <DataTable data={visibleUsers} columns={[{key:"display_name",label:"Name",render:(_,u)=><>{u.display_name||u.username}</>},{key:"email",label:"Email"},{key:"username",label:"Username"},{key:"organizationLabel",label:"Organization"},{key:"roles",label:"Roles",render:(_,u)=>(u.roles?.length?u.roles:[u.role]).join(", ")},{key:"is_active",label:"Status",render:(_,u)=>u.is_active?"Active":"Inactive"},{key:"actions",label:"Actions",sortable:false,render:(_,u)=><div style={{whiteSpace:"nowrap"}}><button className="edit-btn" onClick={()=>setEdit({...u,password:""})}><Pencil size={14}/> Edit</button>{String(u.id)!==String(currentUser?.id)&&<> <button className="edit-btn" onClick={()=>void toggleUserStatus(u)}>{u.is_active?"Deactivate":"Activate"}</button></>}</div>}]} pageSize={25} emptyMessage="No users match these filters."/>}
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+      <label className="search" style={{ flex: '1 1 260px' }}>
+        <input aria-label="Search users" placeholder="Search name, email or username…" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ fontSize: 14 }} />
+      </label>
+      <button className="secondary-btn" onClick={users.reload} disabled={users.loading}>Refresh</button>
+    </div>
+    {users.loading ? <p>Loading users…</p> : users.rows.length === 0 ? <p>No users found.</p> : <DataTable data={visibleUsers} columns={[{key:"display_name",label:"Name",render:(_,u)=><>{u.display_name||u.username}</>},{key:"email",label:"Email"},{key:"username",label:"Username"},{key:"organizationLabel",label:"Organization"},{key:"roles",label:"Roles",render:(_,u)=>(u.roles?.length?u.roles:[u.role]).join(", ")},{key:"is_active",label:"Status",render:(_,u)=>u.is_active?"Active":"Inactive"},{key:"actions",label:"Actions",sortable:false,render:(_,u)=><div style={{whiteSpace:"nowrap"}}><button className="edit-btn" onClick={()=>setEdit({...u,password:""})}><Pencil size={14}/> Edit</button>{String(u.id)!==String(currentUser?.id)&&<> <button className="edit-btn" onClick={()=>void toggleUserStatus(u)}>{u.is_active?"Deactivate":"Activate"}</button></>}</div>}]} pageSize={25} emptyMessage="No users found."/>}
   </section>
-    {edit && <Modal title={edit.id ? 'Edit User' : 'New User'} onClose={() => setEdit(null)} saving={save.saving} disabled={!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(edit.email || '') || (!edit.id && (edit.password ?? '').length < 8) || !((edit.roles ?? (edit.role ? [edit.role] : [])).length)} error={save.error} onSave={() => save.run(edit.id ?? null, { ...edit, roles: edit.roles ?? (edit.role ? [edit.role] : []), role: edit.roles?.includes('admin') ? 'admin' : edit.roles?.[0] ?? edit.role, password: edit.password || undefined })}>
-      <Input label="Display name" value={edit.display_name} onChange={set('display_name')} /><Input label="Email" required type="email" value={edit.email} onChange={set('email')} /><Input label="Username (defaults to email)" value={edit.username} onChange={set('username')} />
-      <Input label={edit.id ? 'New password (leave blank to keep)' : 'Password (min 8 characters)'} required={!edit.id} type="password" value={edit.password} onChange={set('password')} />
-      <fieldset style={{ border: '1px solid #d5deea', borderRadius: 8, padding: 12 }}>
-        <legend style={{ padding: '0 6px', fontWeight: 700 }}>Assigned roles</legend>
-        {roleOptions.map(([role, label]) => <label key={role} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontWeight: 400 }}>
-          <input type="checkbox" checked={(edit.roles ?? (edit.role ? [edit.role] : [])).includes(role)} onChange={() => toggleAssignedRole(role)} />
-          {label}
-        </label>)}
-      </fieldset>
-      {!(edit.roles ?? (edit.role ? [edit.role] : [])).includes('admin') && (isAdmin
-        ? <Select label="Organization" value={edit.organization_id ?? ''} onChange={v => setEdit(e => ({ ...e, organization_id: v ? Number(v) : null }))} options={[['', 'Select organization'], ...orgs.rows.map<[number, string]>(o => [o.OrganizationID, o.Name])]} />
-        : <Input label="Organization" disabled value={currentUser?.organizationName} />)}
-      <Select label="Status" value={edit.is_active ?? 1} onChange={v => setEdit(e => ({ ...e, is_active: Number(v) }))} options={[[1, 'Active'], [0, 'Inactive']]} />
-    </Modal>}
+    {edit && (() => {
+      const assignedRoles = edit.roles ?? (edit.role ? [edit.role] : [])
+      const isAdminRole = assignedRoles.includes('admin')
+      const needsOrg = !isAdminRole
+      const orgMissing = needsOrg && !edit.organization_id
+      const saveDisabled = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(edit.email || '')
+        || (!edit.id && (edit.password ?? '').length < 8)
+        || !assignedRoles.length
+        || orgMissing
+      return <Modal title={edit.id ? 'Edit User' : 'New User'} onClose={() => setEdit(null)} saving={save.saving}
+        disabled={saveDisabled} error={save.error}
+        onSave={() => save.run(edit.id ?? null, {
+          ...edit,
+          username: edit.username || edit.email?.split('@')[0],
+          roles: assignedRoles,
+          role: assignedRoles.includes('admin') ? 'admin' : assignedRoles[0] ?? edit.role,
+          password: edit.password || undefined
+        })}>
+        <Input label="Display name" value={edit.display_name} onChange={set('display_name')} />
+        <Input label="Email" required type="email" value={edit.email} onChange={setEmail} />
+        <Input label="Username" required value={edit.username || edit.email?.split('@')[0] || ''} onChange={set('username')} hint="Auto-populated from email — editable" />
+        <Input label={edit.id ? 'New password (leave blank to keep)' : 'Password (min 8 characters)'} required={!edit.id} type="password" value={edit.password} onChange={set('password')} />
+        <fieldset style={{ border: '1px solid #d5deea', borderRadius: 8, padding: 12 }}>
+          <legend style={{ padding: '0 6px', fontWeight: 700 }}>Assigned roles</legend>
+          {roleOptions.map(([role, label]) => <label key={role} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontWeight: 400 }}>
+            <input type="checkbox" checked={assignedRoles.includes(role)} onChange={() => toggleAssignedRole(role)} />
+            {label}
+          </label>)}
+        </fieldset>
+        {isAdmin
+          ? <div>
+              <Select label={`Organization${needsOrg ? ' *' : ''}`} value={edit.organization_id ?? ''} onChange={v => setEdit(e => ({ ...e, organization_id: v ? Number(v) : null }))} options={[['', needsOrg ? '— Select organization (required) —' : 'None (platform admin)'], ...orgs.rows.map<[number, string]>(o => [o.OrganizationID, o.Name])]} />
+              {orgMissing && <span style={{ fontSize: 12, color: '#dc2626' }}>Organization is required for non-admin roles.</span>}
+            </div>
+          : <Input label="Organization" disabled value={currentUser?.organizationName} />}
+        <Select label="Status" value={edit.is_active ?? 1} onChange={v => setEdit(e => ({ ...e, is_active: Number(v) }))} options={[[1, 'Active'], [0, 'Inactive']]} />
+      </Modal>
+    })()}
   </div>
 }

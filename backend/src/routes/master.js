@@ -296,6 +296,9 @@ router.post('/users', requirePermission('users.create'), async (req, res, next) 
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('A valid email is required');
   checkPassword(b.password);
   await assertCanAssignRoles(req);
+  // Check for existing user before hashing to give a clear error
+  const [existing] = await pool.query('SELECT id FROM app_users WHERE email = ? OR username = ?', [email, username]);
+  if (existing.length) throw bad('A user with this email or username already exists', 409);
   const hash = await bcrypt.hash(b.password, 12);
   const conn = await pool.getConnection();
   let created;
@@ -316,7 +319,7 @@ router.post('/users', requirePermission('users.create'), async (req, res, next) 
     created = {...rows[0], roles};
     await appendActivity(conn, {organizationId, entityType: 'users', entityId: r.insertId, action: 'create', changes: {after: created}, user: req.user});
     await conn.commit();
-  } catch (e) { await conn.rollback(); throw e; }
+  } catch (e) { await conn.rollback(); if (e.code === 'ER_DUP_ENTRY') throw bad('A user with this email or username already exists', 409); throw e; }
   finally { conn.release(); }
   res.status(201).json({data: created});
 } catch (e) { next(e); } });
