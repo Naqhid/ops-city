@@ -156,6 +156,7 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, onEdit
   const isAdmin = currentUser?.role === 'admin' || currentUser?.roles?.includes('admin') === true
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [showArchived, setShowArchived] = useState(false)
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(10)
   const [rows, setRows] = useState<Org[]>([])
@@ -174,13 +175,16 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, onEdit
     return () => clearTimeout(t)
   }, [search])
 
+  // reset page when archived filter changes
+  useEffect(() => { setPage(1) }, [showArchived])
+
   const reload = useCallback(() => {
     setLoading(true)
-    master.listPaged<Org>('organizations', { q: debouncedSearch, page, limit })
+    master.listPaged<Org>('organizations', { q: debouncedSearch, page, limit, ...(!showArchived ? { excludeArchived: 1 } : {}) })
       .then(r => { setRows(r.data); setTotal(r.total); setTotalPages(r.totalPages); setError('') })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false))
-  }, [debouncedSearch, page, limit])
+  }, [debouncedSearch, page, limit, showArchived])
   useEffect(reload, [reload])
 
   const exportAll = async () => {
@@ -217,6 +221,11 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, onEdit
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
       <label className="search" style={{ flex: '1 1 260px' }}>
         <input aria-label="Search organizations" placeholder="Search code, name, address, city, country, phone, or email" value={search} onChange={e => setSearch(e.target.value)} style={{ fontSize: 14 }} />
+      </label>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 14, fontWeight: 500, color: '#475569', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
+        <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)}
+          style={{ width: 16, height: 16, cursor: 'pointer', accentColor: '#2563eb' }} />
+        Show archived
       </label>
       <button className="secondary-btn" onClick={exportAll}>Export</button>
       <button className="secondary-btn" onClick={reload}>Refresh</button>

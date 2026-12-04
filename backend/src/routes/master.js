@@ -30,6 +30,10 @@ router.get('/organizations', async (req, res, next) => { try {
     const value = `%${String(req.query.q).slice(0, 100)}%`;
     params.push(value, value, value, value, value, value, value, value);
   }
+  // by default exclude archived (Status=2) unless caller asks to include them
+  if (req.query.excludeArchived === '1') {
+    where.push('Status != 2');
+  }
   const whereClause = where.length ? ` WHERE ${where.join(' AND ')}` : '';
   const [[{total}]] = await pool.query(`SELECT COUNT(*) AS total FROM Organization${whereClause}`, params);
   const limit = Math.min(Math.max(parseInt(req.query.limit) || 10, 5), 20);
