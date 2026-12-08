@@ -1,6 +1,6 @@
 # React Application Feature Checklist
 
-This document is a functional specification for rebuilding the Roles, Organization, Building Management, and Tenant Maintenance portions of the legacy application in React/TSX. It describes what a user sees and does; it deliberately does not prescribe API, database, or component implementation details.
+This document is a functional specification for rebuilding the Roles, Organizationt, Building Management, and Tenant Maintenance portions of the legacy application in React/TSX. It describes what a user sees and does; it deliberately does not prescribe API, database, or component implementation details.
 
 ## Product rules used everywhere
 

@@ -9,6 +9,23 @@ type Org = { OrganizationID: number; Name: string; OrgCode?: string; City?: stri
 type Role = { id: number; name: string; description: string | null; is_system: number; is_active: number; assigned_users?: number; permission_count?: number; last_updated_at?: string | null; last_updated_by?: string | null }
 type User = { id: number; email: string; username: string; display_name: string | null; role: string; roles: string[]; organization_id: number | null; is_active: number }
 
+// Subscription dates: renewal defaults to the day after the subscription ends.
+const ymd = (v?: string) => (v ?? '').slice(0, 10)
+const dayAfter = (date: string) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10) }
+const subscDateError = (f: Partial<Org>) => {
+  const start = ymd(f.StartDateSubsc), end = ymd(f.EndDateSubsc)
+  return start && end && end < start ? 'Subscription end must be on or after the start date.' : ''
+}
+// Applies a start/end change and recalculates the renewal date, unless the user typed their own renewal date.
+function withSubscDates(f: Partial<Org>, patch: Partial<Org>): Partial<Org> {
+  const next = { ...f, ...patch }
+  const start = ymd(next.StartDateSubsc), end = ymd(next.EndDateSubsc)
+  const renew = ymd(f.SubscRenewDate), oldEnd = ymd(f.EndDateSubsc)
+  const wasAuto = !renew || renew === oldEnd || (!!oldEnd && renew === dayAfter(oldEnd))
+  if (start && end && end >= start && wasAuto) next.SubscRenewDate = dayAfter(end)
+  return next
+}
+
 // Country list with codes and default currencies
 const COUNTRIES: { name: string; code: string; currency: string }[] = [
   { name: 'India',                   code: 'IND', currency: 'INR' },
@@ -42,9 +59,9 @@ function useList<T>(resource: string) {
 
 function Modal({ title, onClose, onSave, saving, error, children, disabled = false, wide = false }: { title: string; onClose: () => void; onSave: () => void; saving: boolean; error: string; children: React.ReactNode; disabled?: boolean; wide?: boolean }) {
   return <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-    <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={{ width: wide ? 'min(900px,96vw)' : 'min(640px,100%)', maxHeight: '90vh', overflow: 'auto' }}>
+    <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={{ width: 'min(900px,96vw)', maxHeight: '90vh', overflow: 'auto' }}>
       <div className="modal-head"><h2>{title}</h2><button type="button" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
-      <div className="modal-body" style={{ display: 'grid', gap: 12 }}>{error && <div role="alert" style={{ color: '#b91c1c', fontSize: 14 }}>{error}</div>}{children}</div>
+      <div className="modal-body form-cols-3" style={{ display: 'grid', gap: 14 }}>{error && <div role="alert" style={{ color: '#b91c1c', fontSize: 14 }}>{error}</div>}{children}</div>
       <div className="modal-foot"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button type="button" className="primary-btn" onClick={onSave} disabled={saving || disabled}>{saving ? 'Saving…' : 'Save'}</button></div>
     </div></div>
 }
@@ -156,7 +173,7 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, onEdit
   const isAdmin = currentUser?.role === 'admin' || currentUser?.roles?.includes('admin') === true
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [showArchived, setShowArchived] = useState(false)
+  const showArchived = false
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(10)
   const [rows, setRows] = useState<Org[]>([])
@@ -176,7 +193,6 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, onEdit
   }, [search])
 
   // reset page when archived filter changes
-  useEffect(() => { setPage(1) }, [showArchived])
 
   const reload = useCallback(() => {
     setLoading(true)
@@ -186,17 +202,6 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, onEdit
       .finally(() => setLoading(false))
   }, [debouncedSearch, page, limit, showArchived])
   useEffect(reload, [reload])
-
-  const exportAll = async () => {
-    try {
-      const r = await master.listPaged<Org>('organizations', { q: debouncedSearch, page: 1, limit: 9999 })
-      const cols: (keyof Org)[] = ['OrgCode', 'Name', 'AddLine1', 'City', 'Country', 'Phone', 'Email', 'Currency', 'Status', 'SubscStatus', 'EndDateSubsc']
-      const quote = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
-      const csv = [cols.map(quote).join(','), ...r.data.map(org => cols.map(key => quote(org[key])).join(','))].join('\r\n')
-      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-      const link = document.createElement('a'); link.href = url; link.download = 'organizations.csv'; link.click(); URL.revokeObjectURL(url)
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not export') }
-  }
 
   const doArchive = async (org: Org, reason?: string) => {
     const nextStatus = org.Status === 2 ? 1 : 2
@@ -215,20 +220,14 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, onEdit
   }
 
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    <PageActions addLabel="New Organization" onAdd={isAdmin ? onAddNew : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12, fontSize: 14 }}>{error}</div>}
     {notice && <div role="status" style={{ color: '#047857', marginBottom: 12, fontSize: 14 }}>{notice}</div>}
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
       <label className="search" style={{ flex: '1 1 260px' }}>
         <input aria-label="Search organizations" placeholder="Search code, name, address, city, country, phone, or email" value={search} onChange={e => setSearch(e.target.value)} style={{ fontSize: 14 }} />
       </label>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 14, fontWeight: 500, color: '#475569', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-        <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)}
-          style={{ width: 16, height: 16, cursor: 'pointer', accentColor: '#2563eb' }} />
-        Show archived
-      </label>
-      <button className="secondary-btn" onClick={exportAll}>Export</button>
       <button className="secondary-btn" onClick={reload}>Refresh</button>
+      {isAdmin && onAddNew && <button className="primary-btn" onClick={onAddNew}><Plus size={15} /> New Organization</button>}
     </div>
     <DataTable data={rows.map(o => ({ ...o, cityCountry: [o.City, o.Country].filter(Boolean).join(' / '), phoneEmail: [o.Phone, o.Email].filter(Boolean).join(' / '), statusLabel: o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active' }))} columns={[{key:'OrgCode',label:'Code'},{key:'Name',label:'Name'},{key:'AddLine1',label:'Address'},{key:'cityCountry',label:'City / Country'},{key:'phoneEmail',label:'Phone / Email'},{key:'Currency',label:'Currency'},{key:'EndDateSubsc',label:'Subscription end',render:v=>v?.slice(0,10) ?? '—'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,o)=><div style={{whiteSpace:'nowrap'}}>{onViewProfile && <button className="edit-btn" onClick={() => onViewProfile(o.OrganizationID)}>View</button>}{isAdmin && <><button className="edit-btn" onClick={() => onEdit?.(o)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={() => setArchiveTarget(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button><button className="edit-btn" style={{color:'#b91c1c'}} onClick={() => setDeleteTarget(o)}><Trash2 size={14}/> Delete</button></>}</div>}] }
       pageSize={limit}
@@ -268,7 +267,7 @@ export function OrganizationNewPage({ currentUser, onBack, onSaved }: { currentU
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const set = (k: keyof Org) => (v: string) => setForm(f => ({ ...f, [k]: v }))
-  const isValid = !!(form.Name?.trim() && form.AddLine1?.trim() && form.City?.trim() && form.Country?.trim() && form.Currency?.trim() && form.Phone?.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.Email || ''))
+  const isValid = !!(form.Name?.trim() && form.AddLine1?.trim() && form.City?.trim() && form.Country?.trim() && form.Currency?.trim() && form.Phone?.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.Email || '') && !subscDateError(form))
 
   const handleSave = async () => {
     setSaving(true); setError('')
@@ -279,15 +278,15 @@ export function OrganizationNewPage({ currentUser, onBack, onSaved }: { currentU
 
   const sectionStyle: React.CSSProperties = { background: '#f8fafc', borderRadius: 10, padding: 20, border: '1px solid #e5eaf1' }
   const sectionLabel: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: '#64748b', letterSpacing: 1, marginBottom: 14, textTransform: 'uppercase' }
-  const grid2: React.CSSProperties = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }
-  const span2: React.CSSProperties = { gridColumn: '1 / -1' }
+  const grid2: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 14, alignItems: 'start' }
+  const span2: React.CSSProperties = { gridColumn: 'auto' }
 
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
     <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
       <button className="secondary-btn" onClick={onBack}>← Back to Organizations</button>
     </div>
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 16, padding: '10px 14px', background: '#fef2f2', borderRadius: 6, fontSize: 14 }}>{error}</div>}
-    <div style={{ display: 'grid', gap: 18, maxWidth: 760, margin: '0 auto' }}>
+    <div style={{ display: 'grid', gap: 18, width: '100%' }}>
 
       <div style={sectionStyle}>
         <div style={sectionLabel}>Basic Information</div>
@@ -332,9 +331,10 @@ export function OrganizationNewPage({ currentUser, onBack, onSaved }: { currentU
           <Input label="Subscription duration (years)" type="number" value={form.NoOfSubsYears} onChange={set('NoOfSubsYears')} />
           <Input label="Subscription amount" type="number" value={form.SubAmount} onChange={set('SubAmount')} />
           <Select label="Subscription status" value={form.SubscStatus ?? 'Active'} onChange={set('SubscStatus')} options={['Active', 'Due soon', 'Expired', 'Cancelled'].map(v => [v, v] as [string, string])} />
-          <Input label="Subscription start" type="date" value={form.StartDateSubsc?.slice(0, 10)} onChange={set('StartDateSubsc')} />
-          <Input label="Subscription end" type="date" value={form.EndDateSubsc?.slice(0, 10)} onChange={set('EndDateSubsc')} />
-          <Input label="Renewal date" type="date" value={form.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} />
+          <Input label="Subscription start" type="date" value={form.StartDateSubsc?.slice(0, 10)} onChange={v => setForm(f => withSubscDates(f, { StartDateSubsc: v }))} />
+          <Input label="Subscription end" type="date" value={form.EndDateSubsc?.slice(0, 10)} onChange={v => setForm(f => withSubscDates(f, { EndDateSubsc: v }))} />
+          <Input label="Renewal date" type="date" value={form.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} hint="Auto-filled as the day after the end date. Editable." />
+          {subscDateError(form) && <div role="alert" style={{ gridColumn: '1 / -1', color: '#b91c1c', fontSize: 13 }}>{subscDateError(form)}</div>}
         </div>
       </div>
 
@@ -360,7 +360,7 @@ export function OrganizationEditPage({ currentUser, org, onBack, onSaved }: { cu
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const set = (k: keyof Org) => (v: string) => setForm(f => ({ ...f, [k]: v }))
-  const isValid = !!(form.Name?.trim() && form.AddLine1?.trim() && form.City?.trim() && form.Country?.trim() && form.Currency?.trim() && form.Phone?.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.Email || ''))
+  const isValid = !!(form.Name?.trim() && form.AddLine1?.trim() && form.City?.trim() && form.Country?.trim() && form.Currency?.trim() && form.Phone?.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.Email || '') && !subscDateError(form))
 
   const handleSave = async () => {
     setSaving(true); setError('')
@@ -371,15 +371,15 @@ export function OrganizationEditPage({ currentUser, org, onBack, onSaved }: { cu
 
   const sectionStyle: React.CSSProperties = { background: '#f8fafc', borderRadius: 10, padding: 20, border: '1px solid #e5eaf1' }
   const sectionLabel: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: '#64748b', letterSpacing: 1, marginBottom: 14, textTransform: 'uppercase' }
-  const grid2: React.CSSProperties = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }
-  const span2: React.CSSProperties = { gridColumn: '1 / -1' }
+  const grid2: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 14, alignItems: 'start' }
+  const span2: React.CSSProperties = { gridColumn: 'auto' }
 
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
     <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
       <button className="secondary-btn" onClick={onBack}>← Back to Organizations</button>
     </div>
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 16, padding: '10px 14px', background: '#fef2f2', borderRadius: 6, fontSize: 14 }}>{error}</div>}
-    <div style={{ display: 'grid', gap: 18, maxWidth: 760, margin: '0 auto' }}>
+    <div style={{ display: 'grid', gap: 18, width: '100%' }}>
 
       <div style={sectionStyle}>
         <div style={sectionLabel}>Basic Information</div>
@@ -421,9 +421,10 @@ export function OrganizationEditPage({ currentUser, org, onBack, onSaved }: { cu
           <Input label="Subscription duration (years)" type="number" value={form.NoOfSubsYears} onChange={set('NoOfSubsYears')} />
           <Input label="Subscription amount" type="number" value={form.SubAmount} onChange={set('SubAmount')} />
           <Select label="Subscription status" value={form.SubscStatus ?? 'Active'} onChange={set('SubscStatus')} options={['Active', 'Due soon', 'Expired', 'Cancelled'].map(v => [v, v] as [string, string])} />
-          <Input label="Subscription start" type="date" value={form.StartDateSubsc?.slice(0, 10)} onChange={set('StartDateSubsc')} />
-          <Input label="Subscription end" type="date" value={form.EndDateSubsc?.slice(0, 10)} onChange={set('EndDateSubsc')} />
-          <Input label="Renewal date" type="date" value={form.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} />
+          <Input label="Subscription start" type="date" value={form.StartDateSubsc?.slice(0, 10)} onChange={v => setForm(f => withSubscDates(f, { StartDateSubsc: v }))} />
+          <Input label="Subscription end" type="date" value={form.EndDateSubsc?.slice(0, 10)} onChange={v => setForm(f => withSubscDates(f, { EndDateSubsc: v }))} />
+          <Input label="Renewal date" type="date" value={form.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} hint="Auto-filled as the day after the end date. Editable." />
+          {subscDateError(form) && <div role="alert" style={{ gridColumn: '1 / -1', color: '#b91c1c', fontSize: 13 }}>{subscDateError(form)}</div>}
         </div>
       </div>
 
@@ -672,7 +673,7 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
           </label>)}
         </fieldset>
         {isAdmin
-          ? <div>
+          ? <div className="col-field">
               <Select label={`Organization${needsOrg ? ' *' : ''}`} value={edit.organization_id ?? ''} onChange={v => setEdit(e => ({ ...e, organization_id: v ? Number(v) : null }))} options={[['', needsOrg ? '— Select organization (required) —' : 'None (platform admin)'], ...orgs.rows.map<[number, string]>(o => [o.OrganizationID, o.Name])]} />
               {orgMissing && <span style={{ fontSize: 12, color: '#dc2626' }}>Organization is required for non-admin roles.</span>}
             </div>

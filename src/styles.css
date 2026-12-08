@@ -154,3 +154,15 @@
 .nav-search+.sidebar-nav{height:calc(100vh - 213px)}
 
 .bm-profile-header{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap}.bm-profile-header h2{margin:0;color:#1e3a5f;font-size:22px}.bm-profile-header p{margin:5px 0 0;color:#64748b;font-size:13px}.bm-profile-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+
+/* Compact gutter between sidebar and content */
+.content{max-width:none;margin:0;padding:14px 12px 34px 6px}
+@media(max-width:760px){.content{padding:20px 12px}}
+.modal-body.form-cols-3{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}.modal-body.form-cols-3>fieldset,.modal-body.form-cols-3>p,.modal-body.form-cols-3>[role=alert],.modal-body.form-cols-3>div:not(.col-field){grid-column:1/-1}@media(max-width:760px){.modal-body.form-cols-3{grid-template-columns:1fr}}
+
+/* Shared add/edit theme: white outer panel with light-grey bordered sections (matches Organization add/edit) */
+.form-shell,.bm-form-grid,.bm-floor-list{background:#fff;border:1px solid #e7ebf2;border-radius:16px;padding:24px;box-shadow:0 8px 24px rgba(25,45,80,.04);max-width:none;margin:0}
+.form-shell>section,.form-shell>.form-card,.bm-form-grid>.bm-section,.bm-floor-list>.bm-section{background:#f8fafc!important;border:1px solid #e5eaf1!important;border-radius:10px!important;box-shadow:none!important}
+.form-shell>section>div:first-child,.form-shell>.form-card>.form-card-head{border-bottom-color:#e5eaf1}
+.form-shell>section h2,.form-shell>section h3,.bm-form-grid>.bm-section h3,.bm-floor-list>.bm-section h3{font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#64748b}
+@media(max-width:760px){.form-shell,.bm-form-grid,.bm-floor-list{padding:14px}}

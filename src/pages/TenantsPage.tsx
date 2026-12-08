@@ -756,7 +756,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
           {(["Tenant", "Other Details", "Transactions", "Close Out", "Lease Versions", "Agreements", "History"] as const).map(t => <button key={t} onClick={() => { setTab(t as any); if (t === "History" && selectedTenant.id > 0) void loadTenantHistory(selectedTenant.id).catch(() => {}); if (t === "Lease Versions" && selectedTenant.id > 0) void loadLeaseVersions(selectedTenant.id).catch(() => {}); }} className={`rounded-lg px-5 py-3 text-sm font-semibold transition ${tab === t ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"}`}>{t}</button>)}
         </div>
 
-        {tab === "Tenant" && <div className="space-y-5">
+        {tab === "Tenant" && <div className="form-shell space-y-5">
           <Section title="Building">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <Field label="Organization ID" value={selectedBuilding.organizationId} disabled/>
@@ -847,7 +847,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
           <div className="flex flex-wrap justify-end gap-2"><Button tone="light" onClick={handleBackToTenants}>Return</Button><Button tone="light" onClick={() => setShowInvoiceHistory(true)}>Invoice History</Button>{tenantLease?.Status === "Closing" ? <Button tone="dark" onClick={() => void completeCloseOut()}>Complete Close Out</Button> : <Button tone="warning" onClick={() => setTab("Close Out")}>Close Out</Button>}<Button tone="warning" onClick={renewLease}>Renew</Button><Button onClick={saveAll}>Save</Button></div>
         </div>}
 
-        {tab === "Other Details" && <div className="space-y-5">
+        {tab === "Other Details" && <div className="form-shell space-y-5">
           <Section title="Reference"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("referenceName", "Name")}{showForm("referenceAddress", "Address")}{showForm("referenceId", "ID")}{showForm("referencePhone", "Phone")}{showForm("referenceCompany", "Company")}{showForm("referenceEmail", "Email")}<div className="md:col-span-2 xl:col-span-3">{showForm("referenceComments", "Comments")}</div></div></Section>
           <Section title="Previous Tenancy Detail"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("previousBuilding", "Building")}{showForm("previousAddress", "Address")}<Field label="Start Date" type="date" value={form.previousStart ?? ""} onChange={v => updateForm("previousStart", v)}/><Field label="End Date" type="date" value={form.previousEnd ?? ""} onChange={v => updateForm("previousEnd", v)}/><div className="md:col-span-2 xl:col-span-3">{showForm("previousComments", "Comments")}</div></div></Section>
           <Section title="Broker Details"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("brokerName", "Name")}{showForm("brokerPaymentMethod", "Payment Method", false, ["Cheque", "Cash", "Bank Transfer"])}{showForm("brokerId", "ID")}{showForm("brokerPayDate", "Pay Date")}{showForm("brokerCost", "Cost")}{showForm("brokerReference", "Reference")}</div></Section>
@@ -888,7 +888,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
           </li>)}</ol> : <p className="text-sm text-slate-500">No recorded activity for this tenant.</p>}
         </Section>}
 
-        {tab === "Close Out" && <div className="space-y-5">
+        {tab === "Close Out" && <div className="form-shell space-y-5">
           <Section title="Lease close-out">
             <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
               Starting a close-out sets the lease to <strong>Closing</strong>. Settle, waive, or approve all outstanding rows, then click <strong>Complete close-out</strong>.

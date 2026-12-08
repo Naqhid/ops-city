@@ -41,7 +41,7 @@ export function InvestorForm({ value, onBack, onSave }: { value?: string; onBack
   }
   return <div className="page-stack">
     <PageHeader title={editing ? 'Edit Investor / Owner' : 'Create Investor / Owner'} subtitle={editing ? `Update ${value || 'investor'} details.` : 'Create a new property owner or investor.'} action={<button className="secondary-btn" onClick={onBack}><ArrowLeft size={16}/> Back</button>}/>
-    <form className="form-stack" onSubmit={submit}>
+    <form className="form-stack form-shell" onSubmit={submit}>
       <section className="form-card">
         <div className="form-card-head"><span><UserRound size={17}/></span><div><h2>Investor / Owner Details</h2><p>Basic contact and portfolio information.</p></div></div>
         <div className="form-grid three">
