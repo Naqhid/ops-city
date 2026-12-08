@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Building2, Download, FileText, History, Pencil, Plus, RefreshCw, Trash2, Upload, Users, X } from 'lucide-react'
+import { ArrowLeft, Building2, Download, Eye, FileText, History, Pencil, Plus, RefreshCw, Trash2, Upload, Users, X } from 'lucide-react'
 import { apiRequest, apiUpload, apiBlob } from '../lib/api'
 import { AuthUser } from './MasterSetupPages'
 
@@ -458,9 +458,9 @@ export function OrganizationProfile({
                         <td style={tdCls}>{d.Title || '—'}</td>
                         <td style={tdCls}>{d.CreatedAt?.slice(0, 10) || '—'}</td>
                         <td style={{ ...tdCls, whiteSpace: 'nowrap' }}>
-                          <button onClick={() => void previewDoc(d.FileID)} style={actionBtn}><FileText size={12} /> Preview</button>
+                          <button onClick={() => void previewDoc(d.FileID)} style={actionBtn} title="View" aria-label="View"><Eye size={14} /></button>
                           <button onClick={() => void downloadDoc(d.FileID, d.FileName)} style={actionBtn}><Download size={12} /> Download</button>
-                          {isAdmin && <button onClick={() => void deleteDoc(d.FileID, d.FileName)} style={{ ...actionBtn, color: '#dc2626', borderColor: '#fee2e2' }}><Trash2 size={12} /> Delete</button>}
+                          {isAdmin && <button title="Delete" aria-label="Delete" onClick={() => void deleteDoc(d.FileID, d.FileName)} style={{ ...actionBtn, color: '#dc2626', borderColor: '#fee2e2' }}><Trash2 size={14} /></button>}
                         </td>
                       </tr>
                     ))}

@@ -32,7 +32,7 @@ function SourceSection({ title, prefix, onEdit, refreshKey }: { title: string; p
           <td>{row.description}</td>
           <td><select className="inline-select" aria-label={`Status for ${row.code}`} value={row.status} onChange={event => updateStatus(row.code, event.target.value)}><option>Active</option><option>Inactive</option></select></td>
           <td style={{ whiteSpace: 'nowrap' }}>{row.date}</td>
-          <td><button className="edit-btn" onClick={() => onEdit(row)}><Pencil size={14} /> Edit</button></td>
+          <td><button className="edit-btn" title="Edit" aria-label="Edit" onClick={() => onEdit(row)}><Pencil size={14} /></button></td>
         </tr>)}
         <tr>
           <td></td>

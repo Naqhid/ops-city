@@ -107,7 +107,7 @@ function SimpleTable({ headers, children }: { headers: string[]; children: React
     </table>
   </div>;
 }
-function Button({ children, onClick, tone = "primary", type = "button", disabled = false }: { children: React.ReactNode; onClick?: () => void; tone?: "primary" | "dark" | "success" | "warning" | "danger" | "light"; type?: "button" | "submit"; disabled?: boolean }) {
+function Button({ children, onClick, tone = "primary", type = "button", disabled = false, title }: { children: React.ReactNode; onClick?: () => void; title?: string; tone?: "primary" | "dark" | "success" | "warning" | "danger" | "light"; type?: "button" | "submit"; disabled?: boolean }) {
   const tones = {
     primary: "bg-sky-600 text-white hover:bg-sky-700",
     dark: "bg-slate-800 text-white hover:bg-slate-900",
@@ -116,7 +116,7 @@ function Button({ children, onClick, tone = "primary", type = "button", disabled
     danger: "bg-rose-600 text-white hover:bg-rose-700",
     light: "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
   };
-  return <button type={type} onClick={onClick} disabled={disabled} className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 ${tones[tone]}`}>{children}</button>;
+  return <button type={type} onClick={onClick} disabled={disabled} title={title} aria-label={title} className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 ${tones[tone]}`}>{children}</button>;
 }
 function IconButton({ children, onClick, tone = "success", title }: { children: React.ReactNode; onClick?: () => void; tone?: "success" | "danger" | "primary"; title?: string }) {
   const tones = {
@@ -827,7 +827,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
                 <div className="grid gap-3 sm:grid-cols-2"><Field label="Type" value={attachmentType} onChange={setAttachmentType} options={["Identification", "Contract", "Receipt", "Close-out", "Other"]}/><Field label="Title" value={attachmentTitle} onChange={setAttachmentTitle}/></div>
                 <label className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center hover:border-sky-400"><span className="text-2xl text-slate-400">â‡§</span><span className="mt-2 text-sm font-medium text-slate-600">{attachmentFile ? attachmentFile.name : "Drag and drop a file or click to browse"}</span><input type="file" className="hidden" onChange={e => setAttachmentFile(e.target.files?.[0] ?? null)} /></label>
                 <Button onClick={uploadAttachment} >Upload</Button>
-                {attachments.length > 0 && <div className="mt-3 space-y-2">{attachments.map(document => <div key={document.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-2 text-xs"><span>{document.title} <span className="text-slate-400">({document.type})</span></span><div className="flex gap-3"><button className="text-sky-700" onClick={() => void downloadAttachment(document)}>Download</button><button className="text-rose-600" onClick={() => void removeAttachment(document.id)}>Remove</button></div></div>)}</div>}
+                {attachments.length > 0 && <div className="mt-3 space-y-2">{attachments.map(document => <div key={document.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-2 text-xs"><span>{document.title} <span className="text-slate-400">({document.type})</span></span><div className="flex gap-3"><button className="text-sky-700" onClick={() => void downloadAttachment(document)}>Download</button><button className="text-rose-600" title="Delete" aria-label="Delete" onClick={() => void removeAttachment(document.id)}><Trash2 size={14}/></button></div></div>)}</div>}
               </div>
               <div className="rounded-xl border border-slate-200 p-4">
                 <h4 className="mb-4 font-semibold text-slate-700">Rent actions</h4><p className="mb-4 text-sm leading-6 text-slate-500">Save the lease, preview its monthly schedule, then generate persisted rent rows. Agreement generation is available in the Agreements tab.</p>
@@ -864,7 +864,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
               </label>
             </div>
             <div className="mt-5"><SimpleTable headers={["Attachment", "Title", "Type", "Uploaded", "Actions"]}>
-              {attachments.map(document => <tr key={document.id}><td className="px-4 py-3">{document.name}</td><td className="px-4 py-3">{document.title}</td><td className="px-4 py-3">{document.type}</td><td className="px-4 py-3">{document.updatedDate || "â€”"}</td><td className="px-4 py-3"><div className="flex flex-wrap gap-2"><Button tone="light" onClick={() => void previewAttachment(document)}>Preview</Button><Button tone="light" onClick={() => void downloadAttachment(document)}>Download</Button><Button tone="light" onClick={() => void replaceAttachment(document)}>Replace</Button><Button tone="light" onClick={() => void editAttachmentMetadata(document)}>Edit</Button><Button tone="danger" onClick={() => void removeAttachment(document.id)}>Archive</Button></div></td></tr>)}
+              {attachments.map(document => <tr key={document.id}><td className="px-4 py-3">{document.name}</td><td className="px-4 py-3">{document.title}</td><td className="px-4 py-3">{document.type}</td><td className="px-4 py-3">{document.updatedDate || "â€”"}</td><td className="px-4 py-3"><div className="flex flex-wrap gap-2"><Button tone="light" title="View" onClick={() => void previewAttachment(document)}><Eye size={14}/></Button><Button tone="light" onClick={() => void downloadAttachment(document)}>Download</Button><Button tone="light" onClick={() => void replaceAttachment(document)}>Replace</Button><Button tone="light" title="Edit" onClick={() => void editAttachmentMetadata(document)}><Pencil size={14}/></Button><Button tone="danger" onClick={() => void removeAttachment(document.id)}>Archive</Button></div></td></tr>)}
             </SimpleTable>{attachments.length === 0 && <p className="px-3 py-3 text-sm text-slate-500">No documents attached.</p>}</div>
           </Section>
           <div className="flex justify-end"><Button onClick={saveAll}>Save changes</Button></div>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Pencil, Plus, Trash2, X, ChevronDown } from 'lucide-react'
+import { Eye, Pencil, Plus, Trash2, X, ChevronDown } from 'lucide-react'
 import { apiRequest } from '../lib/api'
 import { DataTable, TableWrap, TableHead, Th } from '../shared'
 
@@ -229,7 +229,7 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, onEdit
       <button className="secondary-btn" onClick={reload}>Refresh</button>
       {isAdmin && onAddNew && <button className="primary-btn" onClick={onAddNew}><Plus size={15} /> New Organization</button>}
     </div>
-    <DataTable data={rows.map(o => ({ ...o, cityCountry: [o.City, o.Country].filter(Boolean).join(' / '), phoneEmail: [o.Phone, o.Email].filter(Boolean).join(' / '), statusLabel: o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active' }))} columns={[{key:'OrgCode',label:'Code'},{key:'Name',label:'Name'},{key:'AddLine1',label:'Address'},{key:'cityCountry',label:'City / Country'},{key:'phoneEmail',label:'Phone / Email'},{key:'Currency',label:'Currency'},{key:'EndDateSubsc',label:'Subscription end',render:v=>v?.slice(0,10) ?? '—'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,o)=><div style={{whiteSpace:'nowrap'}}>{onViewProfile && <button className="edit-btn" onClick={() => onViewProfile(o.OrganizationID)}>View</button>}{isAdmin && <><button className="edit-btn" onClick={() => onEdit?.(o)}><Pencil size={14}/> Edit</button><button className="edit-btn" onClick={() => setArchiveTarget(o)}>{o.Status === 2 ? 'Restore' : 'Archive'}</button><button className="edit-btn" style={{color:'#b91c1c'}} onClick={() => setDeleteTarget(o)}><Trash2 size={14}/> Delete</button></>}</div>}] }
+    <DataTable data={rows.map(o => ({ ...o, cityCountry: [o.City, o.Country].filter(Boolean).join(' / '), phoneEmail: [o.Phone, o.Email].filter(Boolean).join(' / '), statusLabel: o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active' }))} columns={[{key:'OrgCode',label:'Code'},{key:'Name',label:'Name'},{key:'AddLine1',label:'Address'},{key:'cityCountry',label:'City / Country'},{key:'phoneEmail',label:'Phone / Email'},{key:'Currency',label:'Currency'},{key:'EndDateSubsc',label:'Subscription end',render:v=>v?.slice(0,10) ?? '—'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,o)=><div style={{whiteSpace:'nowrap'}}>{onViewProfile && <button className="edit-btn" title="View" aria-label="View" onClick={() => onViewProfile(o.OrganizationID)}><Eye size={14}/></button>}{isAdmin && <><button className="edit-btn" title="Edit" aria-label="Edit" onClick={() => onEdit?.(o)}><Pencil size={14}/></button><button className="edit-btn" title="Delete" aria-label="Delete" style={{color:'#b91c1c'}} onClick={() => setDeleteTarget(o)}><Trash2 size={14}/></button></>}</div>}] }
       pageSize={limit}
       onPageSizeChange={v => { setLimit(v); setPage(1) }}
       searchable={false}
@@ -561,14 +561,14 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
         {key:'typeLabel',label:'Type'},
         {key:'statusLabel',label:'Status'},
         {key:'actions',label:'Actions',sortable:false,render:(_,r)=><div style={{whiteSpace:'nowrap'}}>
-          <button className="edit-btn" onClick={()=>void viewRole(r)}>View</button>
+          <button className="edit-btn" title="View" aria-label="View" onClick={()=>void viewRole(r)}><Eye size={14}/></button>
           {isAdmin && <>
             <button className="edit-btn" onClick={()=>void viewAssignedUsers(r)}>View assigned users</button>
-            <button className="edit-btn" onClick={()=>void openEdit(r)}><Pencil size={14}/> Edit</button>
+            <button className="edit-btn" title="Edit" aria-label="Edit" onClick={()=>void openEdit(r)}><Pencil size={14}/></button>
             {!r.is_system && <>
               <button className="edit-btn" onClick={()=>void openEdit(r,true)}>Duplicate</button>
               <button className="edit-btn" onClick={()=>master.save('roles',r.id,{is_active:r.is_active?0:1}).then(()=>{setRoleNotice(`Role ${r.is_active?'archived':'restored'} successfully.`);reload()}).catch(e=>setError(e.message))}>{r.is_active?'Archive':'Restore'}</button>
-              {Number(r.assigned_users??0)===0&&<button className="edit-btn" onClick={()=>confirmDelete('roles',r.id,r.name,setError,reload)}><Trash2 size={14}/> Delete permanently</button>}
+              {Number(r.assigned_users??0)===0&&<button className="edit-btn" title="Delete permanently" aria-label="Delete permanently" style={{color:'#b91c1c'}} onClick={()=>confirmDelete('roles',r.id,r.name,setError,reload)}><Trash2 size={14}/></button>}
             </>}
           </>}
         </div>}
@@ -641,7 +641,7 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
       </label>
       <button className="secondary-btn" onClick={users.reload} disabled={users.loading}>Refresh</button>
     </div>
-    {users.loading ? <p>Loading users…</p> : users.rows.length === 0 ? <p>No users found.</p> : <DataTable data={visibleUsers} columns={[{key:"display_name",label:"Name",render:(_,u)=><>{u.display_name||u.username}</>},{key:"email",label:"Email"},{key:"username",label:"Username"},{key:"organizationLabel",label:"Organization"},{key:"roles",label:"Roles",render:(_,u)=>(u.roles?.length?u.roles:[u.role]).join(", ")},{key:"is_active",label:"Status",render:(_,u)=>u.is_active?"Active":"Inactive"},{key:"actions",label:"Actions",sortable:false,render:(_,u)=><div style={{whiteSpace:"nowrap"}}><button className="edit-btn" onClick={()=>setEdit({...u,password:""})}><Pencil size={14}/> Edit</button>{String(u.id)!==String(currentUser?.id)&&<> <button className="edit-btn" onClick={()=>void toggleUserStatus(u)}>{u.is_active?"Deactivate":"Activate"}</button></>}</div>}]} pageSize={userLimit} onPageSizeChange={setUserLimit} searchable={false} emptyMessage="No users found."/>}
+    {users.loading ? <p>Loading users…</p> : users.rows.length === 0 ? <p>No users found.</p> : <DataTable data={visibleUsers} columns={[{key:"display_name",label:"Name",render:(_,u)=><>{u.display_name||u.username}</>},{key:"email",label:"Email"},{key:"username",label:"Username"},{key:"organizationLabel",label:"Organization"},{key:"roles",label:"Roles",render:(_,u)=>(u.roles?.length?u.roles:[u.role]).join(", ")},{key:"is_active",label:"Status",render:(_,u)=>u.is_active?"Active":"Inactive"},{key:"actions",label:"Actions",sortable:false,render:(_,u)=><div style={{whiteSpace:"nowrap"}}><button className="edit-btn" title="Edit" aria-label="Edit" onClick={()=>setEdit({...u,password:""})}><Pencil size={14}/></button>{String(u.id)!==String(currentUser?.id)&&<> <button className="edit-btn" onClick={()=>void toggleUserStatus(u)}>{u.is_active?"Deactivate":"Activate"}</button></>}</div>}]} pageSize={userLimit} onPageSizeChange={setUserLimit} searchable={false} emptyMessage="No users found."/>}
   </section>
     {edit && (() => {
       const assignedRoles = edit.roles ?? (edit.role ? [edit.role] : [])

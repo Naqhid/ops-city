@@ -69,7 +69,7 @@ export function AgreementsPage({ onDraft }: { onDraft: (name: string) => void })
         {loading ? <tr><td colSpan={4} className="p-8 text-center">Loading templates…</td></tr> : filteredRows.length === 0 ? <tr><td colSpan={4} className="p-8 text-center">{error ? 'Templates could not be loaded.' : 'No templates found. Create a template to get started.'}</td></tr> : filteredRows.map(row => <tr key={row.AgreementID}>
           <td><div className="table-title"><span className="doc-icon"><FileText size={16}/></span><div><b>{row.TemplateName}</b><small>Saved agreement template</small></div></div></td>
           <td><span className="badge green">Saved</span></td><td>{row.UpdatedAt || row.CreatedAt ? new Date(row.UpdatedAt || row.CreatedAt || '').toLocaleDateString() : '—'}</td>
-          <td><div className="flex gap-2"><button className="template-btn" onClick={() => onDraft(row.TemplateName)}><Pencil size={14}/> Edit Template</button><button className="template-btn text-red-600" onClick={() => void deleteTemplate(row)}><Trash2 size={14}/> Delete</button></div></td>
+          <td><div className="flex gap-2"><button className="template-btn" title="Edit template" aria-label="Edit template" onClick={() => onDraft(row.TemplateName)}><Pencil size={14}/></button><button className="template-btn text-red-600" title="Delete" aria-label="Delete" onClick={() => void deleteTemplate(row)}><Trash2 size={14}/></button></div></td>
         </tr>)}
       </tbody></TableWrap><Pagination total={filteredRows.length}/>
     </div>
