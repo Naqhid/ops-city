@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Eye, Pencil, Plus, Trash2, X, ChevronDown } from 'lucide-react'
+import { Eye, Pencil, Plus, Trash2, Users, X, ChevronDown } from 'lucide-react'
 import { apiRequest } from '../lib/api'
 import { DataTable, TableWrap, TableHead, Th } from '../shared'
 
@@ -79,6 +79,24 @@ function Select({ label, value, onChange, options, disabled = false }: { label: 
       style={{ padding: '10px 12px', border: '1px solid #cfd8e6', borderRadius: 6, fontWeight: 400, fontSize: 14, background: disabled ? '#f1f5f9' : undefined }}>
       {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
     </select>
+  </label>
+}
+
+// Grey bordered section used inside dialogs (same look as the Organization add/edit sections)
+function FormSection({ title, hint, action, grid = false, children }: { title: string; hint?: string; action?: React.ReactNode; grid?: boolean; children: React.ReactNode }) {
+  return <div style={{ background: '#f8fafc', border: '1px solid #e5eaf1', borderRadius: 10, padding: 18 }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+      <div><div style={{ fontSize: 12, fontWeight: 700, color: '#64748b', letterSpacing: 1, textTransform: 'uppercase' }}>{title}</div>{hint && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>{hint}</div>}</div>
+      {action}
+    </div>
+    {grid ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 14, alignItems: 'start' }}>{children}</div> : children}
+  </div>
+}
+// Toggle pill used for roles and permissions
+function Chip({ on, label, onClick, disabled = false }: { on: boolean; label: string; onClick: () => void; disabled?: boolean }) {
+  return <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, border: `1px solid ${on ? '#93b4f5' : '#d5deea'}`, background: on ? '#eff5ff' : '#fff', color: on ? '#1d4ed8' : '#475569', borderRadius: 8, padding: '6px 12px 6px 10px', fontSize: 13, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.6 : 1, textTransform: 'capitalize', userSelect: 'none', transition: 'background .15s,border-color .15s,color .15s' }}>
+    <input type="checkbox" checked={on} disabled={disabled} onChange={onClick} style={{ width: 16, height: 16, margin: 0, accentColor: '#2563eb', cursor: 'inherit' }} />
+    {label}
   </label>
 }
 
@@ -540,14 +558,14 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
   }
   const protectsAdminIdentity = Boolean(edit?.is_system && edit.name === 'admin')
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    <PageActions addLabel="New Role" onAdd={isAdmin ? openNew : undefined} />
     {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
     {roleNotice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{roleNotice}</div>}
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
       <label className="search" style={{ flex: '1 1 260px' }}>
         <input aria-label="Search roles" placeholder="Search role name or description…" value={search} onChange={e => setSearch(e.target.value)} style={{ fontSize: 14 }} />
       </label>
       <button className="secondary-btn" onClick={reload}>Refresh</button>
+      {isAdmin && <button className="primary-btn" onClick={openNew}><Plus size={15} /> New Role</button>}
     </div>
     <DataTable
       data={visible.map(role => ({ ...role, identifier: String(role.id), statusLabel: role.is_active ? 'Active' : 'Archived', typeLabel: role.is_system ? 'System' : 'Custom' }))}
@@ -563,7 +581,7 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
         {key:'actions',label:'Actions',sortable:false,render:(_,r)=><div style={{whiteSpace:'nowrap'}}>
           <button className="edit-btn" title="View" aria-label="View" onClick={()=>void viewRole(r)}><Eye size={14}/></button>
           {isAdmin && <>
-            <button className="edit-btn" onClick={()=>void viewAssignedUsers(r)}>View assigned users</button>
+            <button className="edit-btn" title="View assigned users" aria-label="View assigned users" onClick={()=>void viewAssignedUsers(r)}><Users size={14}/></button>
             <button className="edit-btn" title="Edit" aria-label="Edit" onClick={()=>void openEdit(r)}><Pencil size={14}/></button>
             {!r.is_system && <>
               <button className="edit-btn" onClick={()=>void openEdit(r,true)}>Duplicate</button>
@@ -580,16 +598,26 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
     />
   </section>
     {edit && <Modal title={edit.id ? 'Edit Role' : 'New Role'} onClose={() => setEdit(null)} saving={saving || permissionLoading} disabled={!edit.name?.trim() || selectedPermissions.length === 0} error={roleError} onSave={saveRole} wide>
-      <Input label="Role name (lowercase, underscores)" required value={edit.name} onChange={setRoleField('name')} disabled={protectsAdminIdentity} /><Input label="Description" value={edit.description} onChange={setRoleField('description')} />
-      {edit.id && <Select label="Status" value={edit.is_active ?? 1} onChange={value => setEdit(current => ({ ...current, is_active: Number(value) }))} options={[[1, 'Active'], [0, 'Archived']]} disabled={protectsAdminIdentity} />}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}><button type="button" className="secondary-btn" onClick={() => setSelectedPermissions(permissionGroups.flatMap(([, permissions]) => permissions))}>Select all</button><button type="button" className="secondary-btn" onClick={() => setSelectedPermissions([])}>Clear all</button></div>
-      {permissionLoading ? <p>Loading permissions…</p> : permissionGroups.map(([group, permissions]) => <fieldset key={group} style={{ border: '1px solid #d5deea', borderRadius: 8, padding: 12 }}>
-        <legend style={{ padding: '0 6px', fontWeight: 700 }}>{group}</legend>
-        <label style={{ display: 'block', marginBottom: 8 }}><input type="checkbox" checked={selectedPermissions.includes('*') || permissions.every(permission => selectedPermissions.includes(permission))} onChange={() => toggleGroup(permissions)} /> Select section</label>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 8 }}>{permissions.map(permission => <label key={permission} style={{ fontSize: 13 }}><input type="checkbox" checked={selectedPermissions.includes('*') || selectedPermissions.includes(permission)} onChange={() => togglePermission(permission)} /> {permission.split('.')[1].replaceAll('_', ' ')}</label>)}</div>
-      </fieldset>)}
+      <FormSection title="Role details" grid>
+        <Input label="Role name" required value={edit.name} onChange={setRoleField('name')} disabled={protectsAdminIdentity} hint="Lowercase letters and underscores" />
+        <Input label="Description" value={edit.description} onChange={setRoleField('description')} />
+        {edit.id && <Select label="Status" value={edit.is_active ?? 1} onChange={value => setEdit(current => ({ ...current, is_active: Number(value) }))} options={[[1, 'Active'], [0, 'Archived']]} disabled={protectsAdminIdentity} />}
+      </FormSection>
+      <FormSection title="Permissions" hint={`${selectedPermissions.includes('*') ? 'All' : selectedPermissions.length} selected`}
+        action={<div style={{ display: 'flex', gap: 8 }}><button type="button" className="secondary-btn" onClick={() => setSelectedPermissions(permissionGroups.flatMap(([, permissions]) => permissions))}>Select all</button><button type="button" className="secondary-btn" onClick={() => setSelectedPermissions([])}>Clear all</button></div>}>
+        {permissionLoading ? <p>Loading permissions…</p> : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(270px,1fr))', gap: 12 }}>{permissionGroups.map(([group, permissions]) => {
+          const allOn = selectedPermissions.includes('*') || permissions.every(permission => selectedPermissions.includes(permission))
+          return <div key={group} style={{ background: '#fff', border: '1px solid #e5eaf1', borderRadius: 10, padding: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: '#334158' }}>{String(group).replaceAll('_', ' ')}</span>
+              <button type="button" onClick={() => toggleGroup(permissions)} style={{ border: 0, background: 'transparent', color: '#2563eb', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>{allOn ? 'Clear' : 'Select all'}</button>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{permissions.map(permission => <Chip key={permission} label={permission.split('.')[1].replaceAll('_', ' ')} on={selectedPermissions.includes('*') || selectedPermissions.includes(permission)} onClick={() => togglePermission(permission)} />)}</div>
+          </div>
+        })}</div>}
+      </FormSection>
     </Modal>}
-    {viewingRole && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setViewingRole(null) }}><div className="modal" role="dialog" aria-modal="true" aria-label={`Role details: ${viewingRole.role.name}`}><div className="modal-head"><h2>{viewingRole.role.name}</h2><button onClick={() => setViewingRole(null)} aria-label="Close"><X size={20}/></button></div><div className="modal-body">{viewingRole.error && <p role="alert">{viewingRole.error}</p>}{viewingRole.loading ? <p>Loading role permissions…</p> : <><p>{viewingRole.role.description || 'No description provided.'}</p><p>Status: <b>{viewingRole.role.is_active ? 'Active' : 'Archived'}</b> · Assigned users: <b>{viewingRole.role.assigned_users ?? 0}</b></p><h3>Permissions</h3>{viewingRole.permissions.length ? <ul>{viewingRole.permissions.map(permission => <li key={permission}>{permission}</li>)}</ul> : <p>No permissions assigned.</p>}</>}</div><div className="modal-foot"><button className="secondary-btn" onClick={() => setViewingRole(null)}>Close</button></div></div></div>}
+    {viewingRole && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setViewingRole(null) }}><div className="modal" role="dialog" aria-modal="true" aria-label={`Role details: ${viewingRole.role.name}`} style={{ width: 'min(900px,96vw)', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}><div className="modal-head"><h2>{viewingRole.role.name}</h2><button onClick={() => setViewingRole(null)} aria-label="Close"><X size={20}/></button></div><div className="modal-body">{viewingRole.error && <p role="alert">{viewingRole.error}</p>}{viewingRole.loading ? <p>Loading role permissions…</p> : <><p>{viewingRole.role.description || 'No description provided.'}</p><p>Status: <b>{viewingRole.role.is_active ? 'Active' : 'Archived'}</b> · Assigned users: <b>{viewingRole.role.assigned_users ?? 0}</b></p><h3 style={{ margin: '4px 0 0' }}>Permissions ({viewingRole.permissions.length})</h3>{viewingRole.permissions.length ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(250px,1fr))', gap: 12 }}>{Object.entries(viewingRole.permissions.reduce<Record<string, string[]>>((groups, permission) => { const [group, action = permission] = permission.split('.'); (groups[group] ??= []).push(action); return groups }, {})).map(([group, actions]) => <div key={group} style={{ background: '#f8fafc', border: '1px solid #e5eaf1', borderRadius: 10, padding: 12 }}><div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: '#64748b', marginBottom: 8 }}>{group.replaceAll('_', ' ')}</div><div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{actions.map(action => <span key={action} style={{ background: '#eff5ff', color: '#1d4ed8', borderRadius: 999, padding: '3px 10px', fontSize: 12, fontWeight: 600 }}>{action.replaceAll('_', ' ')}</span>)}</div></div>)}</div> : <p>No permissions assigned.</p>}</>}</div><div className="modal-foot"><button className="secondary-btn" onClick={() => setViewingRole(null)}>Close</button></div></div></div>}
     {assignedUsers && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setAssignedUsers(null) }}><div className="modal" role="dialog" aria-modal="true" aria-label={`Users assigned to ${assignedUsers.role}`}><div className="modal-head"><h2>Users assigned to {assignedUsers.role}</h2><button onClick={() => setAssignedUsers(null)} aria-label="Close"><X size={20}/></button></div><div className="modal-body">{assignedUsers.loading ? <p>Loading users…</p> : assignedUsers.error ? <p role="alert">{assignedUsers.error}</p> : assignedUsers.users.length ? <TableWrap><TableHead><Th>Name</Th><Th>Email</Th><Th>Organization ID</Th><Th>Status</Th></TableHead><tbody>{assignedUsers.users.map(user => <tr key={user.id}><td>{user.display_name || user.username}</td><td>{user.email}</td><td>{user.organization_id ?? '—'}</td><td>{user.is_active ? 'Active' : 'Inactive'}</td></tr>)}</tbody></TableWrap> : <p>No users are assigned to this role.</p>}</div><div className="modal-foot"><button className="secondary-btn" onClick={() => setAssignedUsers(null)}>Close</button></div></div></div>}
   </div>
 }
@@ -632,14 +660,14 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
     .filter(user => !statusFilter || `${user.display_name ?? ''} ${user.email} ${user.username}`.toLowerCase().includes(statusFilter.toLowerCase()))
     .map(user => ({...user, organizationLabel: orgName(user.organization_id)}))
   return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    <PageActions addLabel="New User" onAdd={startNew} />
     {(users.error || roles.error) && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{users.error || roles.error}</div>}
     {notice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{notice}</div>}
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
       <label className="search" style={{ flex: '1 1 260px' }}>
         <input aria-label="Search users" placeholder="Search name, email or username…" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ fontSize: 14 }} />
       </label>
       <button className="secondary-btn" onClick={users.reload} disabled={users.loading}>Refresh</button>
+      <button className="primary-btn" onClick={startNew}><Plus size={15} /> New User</button>
     </div>
     {users.loading ? <p>Loading users…</p> : users.rows.length === 0 ? <p>No users found.</p> : <DataTable data={visibleUsers} columns={[{key:"display_name",label:"Name",render:(_,u)=><>{u.display_name||u.username}</>},{key:"email",label:"Email"},{key:"username",label:"Username"},{key:"organizationLabel",label:"Organization"},{key:"roles",label:"Roles",render:(_,u)=>(u.roles?.length?u.roles:[u.role]).join(", ")},{key:"is_active",label:"Status",render:(_,u)=>u.is_active?"Active":"Inactive"},{key:"actions",label:"Actions",sortable:false,render:(_,u)=><div style={{whiteSpace:"nowrap"}}><button className="edit-btn" title="Edit" aria-label="Edit" onClick={()=>setEdit({...u,password:""})}><Pencil size={14}/></button>{String(u.id)!==String(currentUser?.id)&&<> <button className="edit-btn" onClick={()=>void toggleUserStatus(u)}>{u.is_active?"Deactivate":"Activate"}</button></>}</div>}]} pageSize={userLimit} onPageSizeChange={setUserLimit} searchable={false} emptyMessage="No users found."/>}
   </section>
@@ -661,24 +689,25 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
           role: assignedRoles.includes('admin') ? 'admin' : assignedRoles[0] ?? edit.role,
           password: edit.password || undefined
         })}>
-        <Input label="Display name" value={edit.display_name} onChange={set('display_name')} />
-        <Input label="Email" required type="email" value={edit.email} onChange={setEmail} />
-        <Input label="Username" required value={edit.username || edit.email?.split('@')[0] || ''} onChange={set('username')} hint="Auto-populated from email — editable" />
-        <Input label={edit.id ? 'New password (leave blank to keep)' : 'Password (min 8 characters)'} required={!edit.id} type="password" value={edit.password} onChange={set('password')} />
-        <fieldset style={{ border: '1px solid #d5deea', borderRadius: 8, padding: 12 }}>
-          <legend style={{ padding: '0 6px', fontWeight: 700 }}>Assigned roles</legend>
-          {roleOptions.map(([role, label]) => <label key={role} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontWeight: 400 }}>
-            <input type="checkbox" checked={assignedRoles.includes(role)} onChange={() => toggleAssignedRole(role)} />
-            {label}
-          </label>)}
-        </fieldset>
-        {isAdmin
-          ? <div className="col-field">
-              <Select label={`Organization${needsOrg ? ' *' : ''}`} value={edit.organization_id ?? ''} onChange={v => setEdit(e => ({ ...e, organization_id: v ? Number(v) : null }))} options={[['', needsOrg ? '— Select organization (required) —' : 'None (platform admin)'], ...orgs.rows.map<[number, string]>(o => [o.OrganizationID, o.Name])]} />
-              {orgMissing && <span style={{ fontSize: 12, color: '#dc2626' }}>Organization is required for non-admin roles.</span>}
-            </div>
-          : <Input label="Organization" disabled value={currentUser?.organizationName} />}
-        <Select label="Status" value={edit.is_active ?? 1} onChange={v => setEdit(e => ({ ...e, is_active: Number(v) }))} options={[[1, 'Active'], [0, 'Inactive']]} />
+        <FormSection title="Account" grid>
+          <Input label="Display name" value={edit.display_name} onChange={set('display_name')} />
+          <Input label="Email" required type="email" value={edit.email} onChange={setEmail} />
+          <Input label="Username" required value={edit.username || edit.email?.split('@')[0] || ''} onChange={set('username')} hint="Auto-populated from email — editable" />
+          <Input label={edit.id ? 'New password' : 'Password'} required={!edit.id} type="password" value={edit.password} onChange={set('password')} hint={edit.id ? 'Leave blank to keep the current password' : 'Minimum 8 characters'} />
+        </FormSection>
+        <FormSection title="Access" grid>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <div style={{ fontSize: 14, fontWeight: 600, color: '#344256', marginBottom: 8 }}>Assigned roles <span style={{ color: '#d14343' }}>*</span></div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{roleOptions.map(([role, label]) => <Chip key={role} label={label} on={assignedRoles.includes(role)} onClick={() => toggleAssignedRole(role)} />)}</div>
+          </div>
+          {isAdmin
+            ? <div>
+                <Select label={`Organization${needsOrg ? ' *' : ''}`} value={edit.organization_id ?? ''} onChange={v => setEdit(e => ({ ...e, organization_id: v ? Number(v) : null }))} options={[['', needsOrg ? '— Select organization (required) —' : 'None (platform admin)'], ...orgs.rows.map<[number, string]>(o => [o.OrganizationID, o.Name])]} />
+                {orgMissing && <span style={{ fontSize: 12, color: '#dc2626' }}>Organization is required for non-admin roles.</span>}
+              </div>
+            : <Input label="Organization" disabled value={currentUser?.organizationName} />}
+          <Select label="Status" value={edit.is_active ?? 1} onChange={v => setEdit(e => ({ ...e, is_active: Number(v) }))} options={[[1, 'Active'], [0, 'Inactive']]} />
+        </FormSection>
       </Modal>
     })()}
   </div>

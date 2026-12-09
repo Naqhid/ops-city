@@ -219,3 +219,16 @@
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .page-header .page-subtitle{margin:0;font-size:16px;font-weight:700;color:#2f3d57;line-height:1.5}
 .page-header{align-items:center}
+
+/* Long dialogs scroll inside the modal instead of running off-screen */
+.modal{max-height:90vh;display:flex;flex-direction:column}
+.modal>.modal-body{overflow:auto;min-height:0}
+
+/* ---- Sidebar v2: flex layout, section label, user card, smoother groups ---- */
+.sidebar{display:flex;flex-direction:column}
+.sidebar .sidebar-nav,.sidebar .nav-search+.sidebar-nav{flex:1 1 auto;height:auto;min-height:0}
+.nav-section-label{padding:10px 10px 6px;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#a3adbd}
+.subnav{animation:subnav-in .18s ease-out}
+@keyframes subnav-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.nav-row[aria-expanded] ,.nav-row{cursor:pointer}
+.sidebar.collapsed .sidebar-nav{height:auto}
