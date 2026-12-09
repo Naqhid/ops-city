@@ -603,7 +603,7 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
   const [userLimit, setUserLimit] = useState(10)
   const [notice, setNotice] = useState('')
   const save = useSave('users', () => setEdit(null), users.reload, setNotice)
-  const orgName = (id: number | null) => orgs.rows.find(o => o.OrganizationID === id)?.Name ?? (id ? `#${id}` : 'â€”')
+  const orgName = (id: number | null) => orgs.rows.find(o => o.OrganizationID === id)?.Name ?? (id ? `#${id}` : '—')
   const roleOptions: [string, string][] = roles.rows.filter(r => r.is_active && (isAdmin || r.name !== 'admin')).map(r => [r.name, r.name])
   const set = (k: keyof User | 'password') => (v: string) => setEdit(e => ({ ...e, [k]: v }))
   const setEmail = (v: string) => setEdit(e => ({
