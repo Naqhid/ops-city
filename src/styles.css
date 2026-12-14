@@ -232,3 +232,40 @@
 @keyframes subnav-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 .nav-row[aria-expanded] ,.nav-row{cursor:pointer}
 .sidebar.collapsed .sidebar-nav{height:auto}
+
+/* Feedback 2: compact page label. The page title lives in the breadcrumb; the description sits directly under it with minimal spacing (applies to every page that uses PageHeader). */
+.topbar{height:60px}
+.content{padding-top:6px}
+.page-header{align-items:center;margin:0;padding:0;min-height:0}
+.page-header .page-subtitle{margin:0;font-size:14px;font-weight:600;line-height:1.3;color:#475569}
+.page-stack{gap:12px}
+
+/* Feedback 2: Create/Edit Building layout */
+.bm-info{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start}
+.bm-info-left{display:flex;flex-direction:column;gap:16px;min-width:0}
+.bm-info-media{grid-column:2/4;display:flex;flex-direction:column;gap:12px;min-width:0;background:#fff;border:1px solid #e1e8f2;border-radius:14px;padding:14px}
+.bm-media-head{display:flex;align-items:center;gap:10px}
+.bm-media-head b{display:block;color:#1e3a8a;font-size:13px}
+.bm-media-head small{display:block;color:#64748b;font-size:12px;margin-top:2px}
+.bm-media-icon{width:30px;height:30px;display:grid;place-items:center;border-radius:9px;background:#dbeafe;color:#2563eb}
+.bm-viewer{position:relative;width:100%;aspect-ratio:16/8;min-height:220px;border-radius:12px;overflow:hidden;background:#f1f5f9;border:1px dashed #cbd5e1;display:grid;place-items:center}
+.bm-viewer img{width:100%;height:100%;object-fit:cover;display:block}
+.bm-viewer-empty{display:flex;flex-direction:column;align-items:center;gap:8px;color:#94a3b8;font-size:13px}
+.bm-viewer-badge{position:absolute;left:10px;bottom:10px;background:#111827b0;color:#fff;border-radius:5px;padding:2px 8px;font-size:11px}
+.bm-media-controls{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bm-ctl-group{display:flex;align-items:center;gap:8px}
+.bm-ctl{position:relative;width:34px;height:34px;display:inline-grid;place-items:center;border:1px solid #cdd8ea;border-radius:9px;background:#fff;color:#1d4ed8;cursor:pointer;padding:0}
+.bm-ctl:hover:not(:disabled):not(.disabled){background:#eff6ff;border-color:#93b4ee}
+.bm-ctl.danger{color:#b91c1c}
+.bm-ctl.danger:hover:not(:disabled){background:#fef2f2;border-color:#f3a5a5}
+.bm-ctl:disabled,.bm-ctl.disabled{opacity:.4;cursor:not-allowed}
+.bm-ctl input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.bm-ctl.disabled input{cursor:not-allowed}
+.bm-media-count{min-width:44px;text-align:center;color:#475569;font-size:12px;font-weight:700}
+.bm-info-extra{margin-top:18px}
+.bm-map-link{background:none;border:0;padding:0;height:42px;text-align:left;color:#1d4ed8;font-weight:700;text-decoration:underline;cursor:pointer}
+.bm-doc-table select,.bm-doc-table input[type=text],.bm-doc-table input:not([type]){width:100%;min-width:120px;height:36px;border:1px solid #dfe6f0;border-radius:8px;padding:0 10px;background:#fff;font-size:13px}
+.bm-doc-table .bm-attach{display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.bm-doc-draft td{background:#f8fafc}
+.bm-table-scroll{overflow-x:auto}
+@media(max-width:900px){.bm-info{grid-template-columns:1fr}.bm-info-media{grid-column:auto}}
