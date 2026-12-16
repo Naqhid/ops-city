@@ -319,3 +319,7 @@ td,.data-table td,.bm-doc-table{font-size:14px;color:#1f2937}
 td small,.data-table td small{font-size:12px}
 .renewal-table th{font-size:11px;color:#64748b}
 .renewal-table td,.renewal-table td b{font-size:12.5px;color:#334155}
+
+/* Feedback 3: building images on the View (Overview) page */
+.bm-profile-images{display:flex;flex-direction:column;gap:10px;margin:14px 0;max-width:720px}
+.bm-profile-images .bm-viewer{aspect-ratio:16/7;min-height:180px;border-style:solid}
