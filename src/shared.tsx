@@ -1,7 +1,15 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { Search, ChevronUp, ChevronDown, ChevronsUpDown, Loader2 } from 'lucide-react'
 
-export function PageHeader({ title, subtitle, action }: { title:string; subtitle?:string; action?:React.ReactNode }) { return <div className="page-header"><div><h1 className="sr-only">{title}</h1>{subtitle&&<p className="page-subtitle">{subtitle}</p>}</div>{action}</div> }
+export function PageHeader({ title, subtitle, action, inTopbar }: { title:string; subtitle?:string; action?:React.ReactNode; inTopbar?:boolean }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  useEffect(() => { if (inTopbar) setSlot(document.getElementById('topbar-subtitle')) }, [inTopbar])
+  if (inTopbar) {
+    const portal = slot && subtitle ? createPortal(<p className="topbar-subtitle">{subtitle}</p>, slot) : null
+    return <>{portal}{action && <div className="page-header">{action}</div>}</>
+  }
+  return <div className="page-header"><div><h1 className="sr-only">{title}</h1>{subtitle&&<p className="page-subtitle">{subtitle}</p>}</div>{action}</div> }
 export function Toolbar({ query, setQuery, count=25 }: { query:string; setQuery:(v:string)=>void; count?:number }) { return <div className="toolbar"><label>Show <select defaultValue={String(count)}><option>10</option><option>25</option><option>50</option><option>100</option></select> entries</label><div className="search"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search records..."/></div></div> }
 export function TableWrap({children}:{children:React.ReactNode}){return <div className="table-scroll"><table>{children}</table></div>}
 export function TableHead({children}:{children:React.ReactNode}){return <thead><tr>{children}</tr></thead>}

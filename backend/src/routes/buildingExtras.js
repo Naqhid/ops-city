@@ -250,7 +250,7 @@ router.delete('/units/:id/safe', requirePermission('floors_units.delete'), requi
       [req.params.id]
     );
     const [rents] = await conn.query(
-      'SELECT ID FROM UnitRent WHERE UnitID=? LIMIT 1',
+      'SELECT RentID FROM UnitRent WHERE UnitID=? LIMIT 1',
       [req.params.id]
     );
     if ((leases.length || rents.length) && req.query.confirm !== '1') {

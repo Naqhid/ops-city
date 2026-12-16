@@ -269,3 +269,53 @@
 .bm-doc-draft td{background:#f8fafc}
 .bm-table-scroll{overflow-x:auto}
 @media(max-width:900px){.bm-info{grid-template-columns:1fr}.bm-info-media{grid-column:auto}}
+
+/* Feedback 3: page description under the breadcrumb title (PageHeader inTopbar) */
+.topbar-title{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-width:0}
+.topbar-title>#topbar-subtitle{padding-left:0;margin:0}
+.topbar-subtitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.topbar-subtitle{margin:5px 0 0;font-size:12px;font-weight:600;line-height:1.3;color:#5b84e6;letter-spacing:.1px}
+.topbar:has(.topbar-subtitle){height:68px}
+
+/* Feedback 3: building editor – tabs and actions live inside the white card */
+.bm-editor-card{background:#fff;border:1px solid #e7ebf2;border-radius:16px;padding:6px 20px 20px;box-shadow:0 8px 24px rgba(25,45,80,.04);display:flex;flex-direction:column;gap:14px;min-width:0}
+.bm-editor-card>.bm-form-grid,.bm-editor-card>.bm-floor-list{background:none;border:0;border-radius:0;box-shadow:none;padding:0}
+.bm-tabbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #e5eaf2}
+.bm-tabbar .bm-tabs{border-bottom:0;flex-wrap:wrap}
+.bm-tabbar .bm-actions{margin-left:auto;padding:6px 0}
+
+/* Feedback 3: Building information heading and Building images heading share one row */
+.bm-info-section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:20px;align-items:start}
+.bm-info-section>header{grid-column:1;grid-row:1;margin-bottom:12px}
+.bm-info-section>.bm-info{display:contents}
+.bm-info-section .bm-info-left{grid-column:1;grid-row:2;gap:12px}
+.bm-info-section .bm-info-right{grid-column:2/4;grid-row:1/3;display:flex;flex-direction:column;gap:12px;min-width:0}
+.bm-info-section .bm-info-media{grid-column:auto;padding:12px;gap:10px}
+.bm-info-section .bm-info-extra{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;margin:0}
+.bm-info-section .bm-info-extra .bm-field.wide{grid-column:1/-1}
+.bm-info-section .bm-viewer{aspect-ratio:16/6;min-height:170px}
+@media(max-width:900px){.bm-info-section{display:flex;flex-direction:column;gap:12px}.bm-info-section>.bm-info{display:flex;flex-direction:column;gap:12px}.bm-info-section .bm-info-extra{grid-template-columns:1fr}}
+
+/* Feedback 3: Floor plan – editable floor name in the section header */
+.bm-floor-title{flex:1;min-width:0}
+.bm-floor-title input{width:min(360px,100%);height:34px;border:1px solid transparent;border-radius:8px;background:transparent;padding:0 8px;margin-left:-8px;font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#1e3a8a;transition:border-color .15s,background .15s}
+.bm-floor-title input:hover{border-color:#dbe3ef;background:#fff}
+.bm-floor-title input:focus{border-color:#93b4f5;background:#fff;outline:none;text-transform:none;letter-spacing:0}
+.bm-floor-title p{margin:2px 0 0;font-size:12px;color:#64748b}
+.bm-floor-list .bm-floor-meta{grid-template-columns:repeat(3,minmax(0,1fr)) auto}
+@media(max-width:900px){.bm-floor-list .bm-floor-meta{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.bm-floor-list .bm-floor-meta{grid-template-columns:1fr}}
+.bm-invalid,.bm-table-scroll td input.bm-invalid,.bm-floor-title input.bm-invalid{border-color:#ef4444!important;background:#fff5f5!important}
+
+/* Feedback 3: larger, clearer text in the Units grid */
+.bm-units-grid th{font-size:12.5px;padding:12px 10px}
+.bm-units-grid td{font-size:14px}
+.bm-units-grid td input,.bm-units-grid td select{font-size:14px;height:38px;color:#1f2937}
+
+/* Feedback 3: readable grids across the whole app (overrides the 11px / light-grey defaults above) */
+th,.data-table th,.bm-table-scroll th{font-size:12.5px;color:#334155}
+td,.data-table td,.bm-doc-table{font-size:14px;color:#1f2937}
+.bm-table-scroll td input,.bm-table-scroll td select,.bm-doc-table select,.bm-doc-table input[type=text],.bm-doc-table input:not([type]){font-size:14px;height:38px;color:#1f2937}
+td small,.data-table td small{font-size:12px}
+.renewal-table th{font-size:11px;color:#64748b}
+.renewal-table td,.renewal-table td b{font-size:12.5px;color:#334155}

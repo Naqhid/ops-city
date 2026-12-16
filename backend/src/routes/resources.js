@@ -254,12 +254,12 @@ async function validateWrite(req, name, data, id) {
   if (name !== 'unit-rents') return;
   let status = data.Status, unitId = data.UnitID;
   if (id && (status === undefined || unitId === undefined)) {
-    const [cur] = await pool.query('SELECT Status, UnitID FROM UnitRent WHERE ID = ?', [id]);
+    const [cur] = await pool.query('SELECT Status, UnitID FROM UnitRent WHERE RentID = ?', [id]);
     status = status ?? cur[0]?.Status; unitId = unitId ?? cur[0]?.UnitID;
   }
   if (!['Active', 'Inactive'].includes(status)) throw Object.assign(new Error('Status must be Active or Inactive'), {status: 400});
   if (status === 'Active') {
-    const [dup] = await pool.query('SELECT 1 FROM UnitRent WHERE UnitID = ? AND Status = \'Active\' AND ID <> ? LIMIT 1', [unitId, id || 0]);
+    const [dup] = await pool.query('SELECT 1 FROM UnitRent WHERE UnitID = ? AND Status = \'Active\' AND RentID <> ? LIMIT 1', [unitId, id || 0]);
     if (dup.length) throw conflict('This unit already has an Active rent. Set the other rent to Inactive first.');
   }
 }
