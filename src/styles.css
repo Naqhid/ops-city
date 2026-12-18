@@ -323,3 +323,22 @@ td small,.data-table td small{font-size:12px}
 /* Feedback 3: building images on the View (Overview) page */
 .bm-profile-images{display:flex;flex-direction:column;gap:10px;margin:14px 0;max-width:720px}
 .bm-profile-images .bm-viewer{aspect-ratio:16/7;min-height:180px;border-style:solid}
+
+/* Feedback 4: floor description sits on the same row as the floor areas */
+.bm-floor-list .bm-floor-meta{grid-template-columns:repeat(4,minmax(0,1fr)) auto;align-items:end}
+.bm-floor-list .bm-floor-desc textarea{min-height:42px;height:42px;resize:vertical}
+@media(max-width:1100px){.bm-floor-list .bm-floor-meta{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.bm-floor-list .bm-floor-meta{grid-template-columns:1fr}}
+
+/* Feedback 4: one rent grid per unit, single-row data, wider Type and Date */
+.bm-rent-unit{border:1px solid #e3e9f3;border-radius:12px;padding:12px 14px;margin-bottom:14px;background:#fff}
+.bm-rent-unit-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.bm-rent-unit-head b{font-size:14px;color:#1d4ed8}
+.bm-rent-unit-head span{font-size:12px;color:#536176}
+.bm-rent-unit-head small{margin-left:auto;font-size:11px;color:#8a96a7}
+.bm-rent-unit-head small.bm-rent-active{color:#15803d;font-weight:700}
+.bm-rent-table{width:100%;min-width:1120px;table-layout:fixed}
+.bm-rent-table th,.bm-rent-table td{white-space:nowrap;font-size:12.5px;padding:8px 8px;overflow:hidden;text-overflow:ellipsis}
+.bm-rent-table th{font-size:11.5px}
+.bm-table-scroll .bm-rent-table input,.bm-table-scroll .bm-rent-table select{min-width:0;width:100%}
+.bm-rent-add{margin-top:10px}

@@ -4,6 +4,7 @@ import { Download, Eye, Pencil, Trash2 } from "lucide-react";
 import { DataTable } from "../shared";
 import { TenantAgreementsTab } from "./TenantAgreementsTab";
 import { InvoiceHistoryModal } from "./InvoiceHistoryModal";
+import { countryOptions, ID_TYPES, TENANT_DOC_TYPES } from "../lib/countries";
 
 function apiRequest<T>(path: string, init: RequestInit = {}) {
   return apiRequestWithToasts<T>(path, init, { notify: false });
@@ -15,6 +16,7 @@ function apiUpload<T>(path: string, form: FormData) {
 type Building = {
   id: string; recordId: string; organizationId: string; name: string; type: string; category: string; categoryName: string;
   address: string; latitude: string; longitude: string; status: string; electricity: string; water: string;
+  buildingNumber: string; zone: string; street: string; address1: string; address2: string; city: string; country: string;
 };
 type Tenant = {
   id: number; name: string; type: string; status: string; floor: string; floorCode: string;
@@ -93,6 +95,15 @@ function Field({ label, value, onChange, required, type = "text", disabled, opti
     </select> : <input className={`${inputClass} ${disabled ? "bg-slate-100 text-slate-400" : ""}`} type={type} value={value ?? ""} placeholder={placeholder} disabled={disabled} onChange={e => onChange?.(e.target.value)} />}
   </label>;
 }
+function AddressLink({ lines }: { lines: [string, string][] }) {
+  const [open, setOpen] = useState(false);
+  return <div className="relative inline-block py-2" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+    <button type="button" className="text-sm font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-900" onClick={() => setOpen(o => !o)} aria-expanded={open}>View building address</button>
+    {open && <div className="absolute left-0 top-full z-30 w-80 pt-1"><div role="dialog" aria-label="Building address" className="rounded-xl border border-slate-200 bg-white p-4 text-xs shadow-lg">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">{lines.map(([k, v]) => <React.Fragment key={k}><dt className="font-semibold text-slate-500">{k}</dt><dd className="text-slate-800">{v || "-"}</dd></React.Fragment>)}</dl>
+    </div></div>}
+  </div>;
+}
 function Section({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
   return <section className={`${cardClass} ${className}`}>
     <div className="border-b border-slate-100 px-5 py-4"><h3 className="font-semibold text-slate-800">{title}</h3></div>
@@ -139,15 +150,17 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     setLoading(true);
     setApiError("");
     try {
-    const [bRows,tenantDirectory,fRows,uRows] = await Promise.all([listAll<Record<string, any>>("buildings"), apiRequest<{data: Record<string, any>[]}>("/workflows/tenant-directory"), listAll<Record<string, any>>("floors"), listAll<Record<string, any>>("units")]);
+    const [bRows,tenantDirectory,fRows,uRows,profileRows,tenantProfiles] = await Promise.all([listAll<Record<string, any>>("buildings"), apiRequest<{data: Record<string, any>[]}>("/workflows/tenant-directory"), listAll<Record<string, any>>("floors"), listAll<Record<string, any>>("units"), apiRequest<{data: Record<string, any>[]}>("/building-profiles", undefined, { notify: false }).then(r => r.data).catch(() => [] as Record<string, any>[]), apiRequest<{data: Record<string, any>[]}>("/tenant-profile-details", undefined, { notify: false }).then(r => r.data).catch(() => [] as Record<string, any>[])]);
+    const buildingProfiles = new Map(profileRows.map(p => [String(p.BuildingID), p]));
+    const profilesByTenant = new Map(tenantProfiles.map(({TenantID, OrganizationID, UpdatedBy, UpdatedAt, ...rest}) => [String(TenantID), rest]));
     const tRows = tenantDirectory.data;
-    setBuildings(bRows.map((r,i)=>({id:String(r.BuildingCode ?? r.BuildingID ?? r.ItemCode ?? i+1), recordId:String(r.BuildingID ?? ""), organizationId:String(r.Organization_OrganizationID ?? ""), name:String(r.BuildingName ?? r.Name ?? r.Description ?? "Building"), type:String(r.BuildingType ?? r.Type ?? ""), category:String(r.Category ?? ""), categoryName:String(r.CategoryName ?? ""), address:String(r.Address ?? r.Address1 ?? ""), latitude:String(r.Latitude ?? ""), longitude:String(r.Longitude ?? ""), status:String(r.Status ?? "Active"), electricity:String(r.ElectricityNumber ?? ""), water:String(r.WaterNumber ?? "")})));
+    setBuildings(bRows.map((r,i)=>({id:String(r.BuildingCode ?? r.BuildingID ?? r.ItemCode ?? i+1), recordId:String(r.BuildingID ?? ""), organizationId:String(r.Organization_OrganizationID ?? ""), name:String(r.BuildingName ?? r.Name ?? r.Description ?? "Building"), type:String(r.BuildingType ?? r.Type ?? ""), category:String(r.Category ?? ""), categoryName:String(r.CategoryName ?? ""), address:String(r.Address ?? r.Address1 ?? ""), latitude:String(r.Latitude ?? ""), longitude:String(r.Longitude ?? ""), status:String(r.Status ?? "Active"), electricity:String(r.ElectricityNumber ?? ""), water:String(r.WaterNumber ?? ""), ...((p?: Record<string, any>) => ({buildingNumber:String(p?.BuildingNumber ?? ""), zone:String(p?.ZoneNumber ?? r.Zone ?? ""), street:String(p?.StreetNumber ?? ""), address1:String(r.AddLine1 ?? ""), address2:String(r.AddLine2 ?? ""), city:String(r.City ?? ""), country:String(r.Country ?? "")}))(buildingProfiles.get(String(r.BuildingID)))})));
     const unitsById = new Map(uRows.map(unit => [String(unit.UnitID), unit]));
     const floorsById = new Map(fRows.map(floor => [String(floor.FloorID), floor]));
     setTenants(tRows.map(row => {
       const unit = unitsById.get(String(row.UnitID));
       const floor = floorsById.get(String(row.FloorID ?? unit?.Floor_FloorID));
-      return tenantFromRow({...row, UnitName: unit?.UnitName, FloorName: floor?.FloorName});
+      return tenantFromRow({...row, ...profilesByTenant.get(String(row.TenantID)), UnitName: unit?.UnitName, FloorName: floor?.FloorName});
     }));
     setFloorRows(fRows);
     setUnitRows(uRows);
@@ -158,7 +171,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   const [selectedBuilding, setSelectedBuilding] = useState<Building | null>(null);
   useEffect(() => { if (_props.initialBuildingId && buildings.length && !selectedBuilding) { const building = buildings.find(row => Number(row.recordId) === _props.initialBuildingId); if (building) setSelectedBuilding(building); } }, [_props.initialBuildingId, buildings, selectedBuilding]);
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
-  const [tab, setTab] = useState<"Tenant" | "Other Details" | "Transactions" | "Close Out" | "Lease Versions" | "Agreements" | "History">("Tenant");
+  const [tab, setTab] = useState<"Tenant" | "Lease/Rentals" | "Transactions" | "Close Out" | "Lease Versions" | "Agreements" | "History">("Tenant");
   const [buildingSearch, setBuildingSearch] = useState("");
   const [tenantSearch, setTenantSearch] = useState("");
   const [tenantStatusFilter, setTenantStatusFilter] = useState("");
@@ -190,7 +203,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   const [schedule, setSchedule] = useState({ years: "", months: "", days: "", start: "", end: "", status: "Draft", noticePeriod: "", noticeUnit: "Months", noticeDate: "", monthlyRent: "", method: "Cheque", currency: "QAR", securityDeposit: "" });
   const [attachments, setAttachments] = useState<TenantDocument[]>([]);
   const [attachmentTitle, setAttachmentTitle] = useState("");
-  const [attachmentType, setAttachmentType] = useState("Identification");
+  const [attachmentType, setAttachmentType] = useState("Identification (ID)");
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
 
   const filteredBuildings = useMemo(() => buildings.filter(b => `${b.id} ${b.name} ${b.type} ${b.category} ${b.status}`.toLowerCase().includes(buildingSearch.toLowerCase())), [buildings, buildingSearch]);
@@ -332,6 +345,8 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     setSchedule({years:"",months:"",days:"",start:"",end:"",status:"Draft",noticePeriod:"",noticeUnit:"Months",noticeDate:"",monthlyRent:"",method:"Cheque",currency:"QAR",securityDeposit:""});
     setRentRows([]);
     setAttachments([]);
+    setAttachmentType(ID_TYPES.includes(String(row.IDType ?? "")) ? String(row.IDType) : "Identification (ID)");
+    setAttachmentTitle(""); setAttachmentFile(null);
     if (tenant.id > 0) {
       void loadTenantLease(tenant.id).catch(e => notify(`Could not load tenant lease: ${e instanceof Error ? e.message : "request failed"}`));
       void loadLeaseVersions(tenant.id).catch(() => {});
@@ -376,9 +391,6 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
         IDRegistration: form.idNumber.trim(),
         ExpiryDate: databaseDate(form.idExpiry),
         Nationality: form.nationality.trim(),
-        AddressLine1: form.address1 || null,
-        AddressLine2: form.address2 || null,
-        City: form.city || null,
         Gender: form.gender || null,
         DateOfBirth: form.dateOfBirth ? databaseDate(form.dateOfBirth) : null,
         MaritalStatus: form.maritalStatus || null,
@@ -389,10 +401,6 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
         CompanyContact: form.companyContact || null,
         UtilitiesResponsibility: form.utilities || null,
         MaintenanceResponsibility: form.maintenance || null,
-        PassportNo: form.passportNo || null,
-        PassportExpiry: form.passportExpiry ? databaseDate(form.passportExpiry) : null,
-        VisaNo: form.visaNo || null,
-        VisaExpiry: form.visaExpiry ? databaseDate(form.visaExpiry) : null,
         ContractTermYears: schedule.years ? Number(schedule.years) : null,
         ContractTermMonths: schedule.months ? Number(schedule.months) : null,
         ContractTermDays: schedule.days ? Number(schedule.days) : null,
@@ -402,32 +410,18 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
         LDNoticeDate: schedule.noticeDate ? databaseDate(schedule.noticeDate) : null,
         LDLeaseAmount: schedule.monthlyRent || null,
         LDPayMethod: schedule.method || null,
-        RefereeName: form.referenceName || null,
-        RefereeAddress: form.referenceAddress || null,
-        RefereeID: form.referenceId || null,
-        RefereePhone: form.referencePhone || null,
-        RefereeCompany: form.referenceCompany || null,
-        RefereeEmail: form.referenceEmail || null,
-        RefereeComments: form.referenceComments || null,
-        PreviousBuilding: form.previousBuilding || null,
-        PreviousAddress: form.previousAddress || null,
-        PreviousStartDate: form.previousStart ? databaseDate(form.previousStart) : null,
-        PreviousEndDate: form.previousEnd ? databaseDate(form.previousEnd) : null,
-        PreviousComments: form.previousComments || null,
-        BrokerName: form.brokerName || null,
-        BrokerID: form.brokerId || null,
-        BrokerCost: form.brokerCost || null,
-        BrokerPayMethod: form.brokerPaymentMethod || null,
-        BrokerDate: form.brokerPayDate ? databaseDate(form.brokerPayDate) : null,
-        BrokerReference: form.brokerReference || null,
         IsRent: form.rent === "Yes" ? 1 : 0,
       };
       const saved = selectedTenant?.id
         ? await updateResource<Record<string, any>>("tenants", selectedTenant.id, payload, { notify: false })
         : await createResource<Record<string, any>>("tenants", payload, { notify: false });
+      // These fields have no Tenant column; they are stored in TenantProfileDetails.
+      const profile = {Nationality: form.nationality.trim(), Gender: form.gender || null, MaritalStatus: form.maritalStatus || null, DateOfBirth: form.dateOfBirth ? dateForInput(form.dateOfBirth) : null, CompanyContact: form.companyContact || null, UtilitiesResponsibility: form.utilities || null, MaintenanceResponsibility: form.maintenance || null};
+      await apiRequest(`/tenants/${saved.TenantID}/profile-details`, {method: "PUT", body: JSON.stringify(profile)}, { notify: false })
+        .catch(e => notify(`Tenant saved, but nationality/profile details were not saved: ${e instanceof Error ? e.message : "request failed"}`));
       const unit = unitRows.find(row => String(row.UnitID) === String(saved.UnitID));
       const floor = floorRows.find(row => String(row.FloorID) === String(saved.FloorID ?? unit?.Floor_FloorID));
-      const tenant = {...tenantFromRow(saved), unit: String(unit?.UnitName ?? saved.UnitID), floor: String(floor?.FloorName ?? ""), floorCode: String(saved.FloorID ?? unit?.Floor_FloorID ?? "")};
+      const tenant = {...tenantFromRow({...saved, ...profile}), unit: String(unit?.UnitName ?? saved.UnitID), floor: String(floor?.FloorName ?? ""), floorCode: String(saved.FloorID ?? unit?.Floor_FloorID ?? "")};
       setTenants(prev => prev.some(t => t.id === tenant.id) ? prev.map(t => t.id === tenant.id ? tenant : t) : [...prev, tenant]);
       setSelectedTenant(tenant);
       notify("Tenant saved to backend.");
@@ -745,25 +739,18 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
       </> : <>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><button onClick={handleBackToTenants} className="mb-2 text-sm font-semibold text-sky-700 hover:underline">← Back to tenants</button><h1 className="text-2xl font-bold text-slate-900">{selectedTenant.name}</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} / {selectedTenant.floor} / Unit {selectedTenant.unit}</p></div><div className="flex gap-2"><Button tone="light" onClick={handleBackToTenants}>Close</Button><Button onClick={saveAll}>Save changes</Button></div></div>
         <div className="mb-5 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
-          {(["Tenant", "Other Details", "Transactions", "Close Out", "Lease Versions", "Agreements", "History"] as const).map(t => <button key={t} onClick={() => { setTab(t as any); if (t === "History" && selectedTenant.id > 0) void loadTenantHistory(selectedTenant.id).catch(() => {}); if (t === "Lease Versions" && selectedTenant.id > 0) void loadLeaseVersions(selectedTenant.id).catch(() => {}); }} className={`rounded-lg px-5 py-3 text-sm font-semibold transition ${tab === t ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"}`}>{t}</button>)}
+          {(["Tenant", "Lease/Rentals", "Transactions", "Close Out", "Lease Versions", "Agreements", "History"] as const).map(t => <button key={t} onClick={() => { setTab(t as any); if (t === "History" && selectedTenant.id > 0) void loadTenantHistory(selectedTenant.id).catch(() => {}); if (t === "Lease Versions" && selectedTenant.id > 0) void loadLeaseVersions(selectedTenant.id).catch(() => {}); }} className={`rounded-lg px-5 py-3 text-sm font-semibold transition ${tab === t ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"}`}>{t}</button>)}
         </div>
 
         {tab === "Tenant" && <div className="form-shell space-y-5">
           <Section title="Building">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              <Field label="Organization ID" value={selectedBuilding.organizationId} disabled/>
-              <Field label="Building" value={selectedBuilding.name} disabled/>
-              {showForm("buildingNumber", "Building Number", false, undefined, true)}
-              {showForm("zone", "Zone", false, undefined, true)}
-              {showForm("street", "Street", false, undefined, true)}
-              {showForm("address1", "Address 1")}
-              {showForm("address2", "Address 2")}
-              {showForm("city", "City")}
-              <Field label="Floor ID" value={form.floorId ?? ""} disabled/>
+              <Field label="Building Name" value={selectedBuilding.name} disabled/>
               <Field label="Unit" value={form.unitId ?? ""} required options={availableUnits} onChange={value => {
                 const unit = unitRows.find(row => String(row.UnitID) === value);
                 setForm(prev => ({...prev, unitId: value, unit: String(unit?.UnitName ?? value), floorId: String(unit?.Floor_FloorID ?? "")}));
               }}/>
+              <div className="min-w-0"><span className={labelClass}>Address</span><AddressLink lines={[["Building Number", selectedBuilding.buildingNumber], ["Zone", selectedBuilding.zone], ["Street", selectedBuilding.street], ["Address Line 1", selectedBuilding.address1], ["Address Line 2", selectedBuilding.address2], ["City", selectedBuilding.city], ["Country", selectedBuilding.country], ["Floor", String(floorRows.find(f => String(f.FloorID) === String(form.floorId))?.FloorName ?? "")]]}/></div>
             </div>
           </Section>
           <Section title="Tenant Details">
@@ -771,27 +758,35 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
               {showForm("status", "Status", true, ["Active", "InActive"])}
               {showForm("type", "Type", true, ["Personal", "Company"])}
               {showForm("tenantName", "Tenant Name", true)}
-              {showForm("idType", "ID Type", true, ["Identification (ID)", "Passport", "Residence Permit"])}
+              {showForm("idType", "ID Type", true, form.idType && !ID_TYPES.includes(form.idType) ? [form.idType, ...ID_TYPES] : ID_TYPES)}
               {showForm("idNumber", "ID / Reg Number", true)}
               <Field label="ID Expiry Date" type="date" value={form.idExpiry ?? ""} onChange={v => updateForm("idExpiry", v)} required/>
               {showForm("gender", "Gender", false, ["Male", "Female", "Other"])}
               <Field label="Date of Birth" type="date" value={form.dateOfBirth ?? ""} onChange={v => updateForm("dateOfBirth", v)}/>
               {showForm("maritalStatus", "Marital Status", false, ["Single", "Married", "Divorced", "Widowed"])}
-              {showForm("nationality", "Nationality", true)}
+              {showForm("nationality", "Nationality", true, countryOptions(form.nationality))}
               {showForm("contactNo", "Contact No")}
               <Field label="Contact Email" type="email" value={form.contactEmail ?? ""} onChange={v => updateForm("contactEmail", v)} required/>
               {showForm("natureOfWork", "Nature of Work", true, ["Employed", "Self Employed", "Business", "Other"])}
               {showForm("company", "Company")}
               {showForm("companyContact", "Company Contact")}
-              {showForm("passportNo", "Passport Number")}
-              <Field label="Passport Expiry" type="date" value={form.passportExpiry ?? ""} onChange={v => updateForm("passportExpiry", v)}/>
-              {showForm("visaNo", "Visa Number")}
-              <Field label="Visa Expiry" type="date" value={form.visaExpiry ?? ""} onChange={v => updateForm("visaExpiry", v)}/>
               {showForm("rent", "Tenant Type — Rent", false, ["Yes", "No"])}
               {showForm("utilities", "E & W", false, ["Personal", "Company", "Included"])}
               {showForm("maintenance", "Maintenance", false, ["Active", "InActive"])}
             </div>
           </Section>
+          <Section title="Attachment Files">
+            <p className="mb-3 text-xs text-slate-500">Documents attached while creating the tenant are listed here. Executable and script files cannot be uploaded.</p>
+            <SimpleTable headers={["Type", "Document", "Title", "Updated", ""]}>
+              {attachments.map(document => <tr key={document.id} className="border-t border-slate-100"><td className="px-3 py-2">{document.type}</td><td className="px-3 py-2"><button type="button" className="font-semibold text-sky-700 underline underline-offset-2" title={"Open " + document.name} onClick={() => void previewAttachment(document)}>{document.name}</button></td><td className="px-3 py-2">{document.title}</td><td className="px-3 py-2 text-xs text-slate-500">{document.updatedDate || "-"}</td><td className="px-3 py-2"><div className="flex justify-end gap-1"><Button tone="light" title="View" onClick={() => void previewAttachment(document)}><Eye size={14}/></Button><Button tone="light" title="Download" onClick={() => void downloadAttachment(document)}><Download size={14}/></Button><Button tone="light" onClick={() => void replaceAttachment(document)}>Replace</Button><Button tone="light" title="Edit" onClick={() => void editAttachmentMetadata(document)}><Pencil size={14}/></Button><Button tone="danger" title="Archive" onClick={() => void removeAttachment(document.id)}><Trash2 size={14}/></Button></div></td></tr>)}
+              {attachments.length === 0 && <tr><td className="px-3 py-3 text-sm text-slate-500" colSpan={5}>No documents attached.</td></tr>}
+              <tr className="border-t border-slate-100 bg-slate-50/60"><td className="px-3 py-2"><select aria-label="Document type" className={inputClass} value={attachmentType} onChange={e => setAttachmentType(e.target.value)}>{[...TENANT_DOC_TYPES, "Close-out"].map(o => <option key={o}>{o}</option>)}</select></td><td className="px-3 py-2"><label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-sky-700 hover:border-sky-400"><span className="max-w-48 truncate">{attachmentFile ? attachmentFile.name : "Choose file"}</span><input type="file" className="hidden" onChange={e => { const f = e.target.files?.[0] ?? null; setAttachmentFile(f); setAttachmentTitle(f ? f.name.replace(/\.[^.]+$/, "") : ""); e.target.value = ""; }} /></label></td><td className="px-3 py-2"><input aria-label="Document title" className={inputClass} value={attachmentTitle} placeholder="Filled from the file name" onChange={e => setAttachmentTitle(e.target.value)}/></td><td className="px-3 py-2 text-xs text-slate-500">Set automatically</td><td className="px-3 py-2"><div className="flex justify-end"><Button title="Upload document" onClick={uploadAttachment}>+ Add</Button></div></td></tr>
+            </SimpleTable>
+          </Section>
+          <div className="flex flex-wrap justify-end gap-2"><Button tone="light" onClick={handleBackToTenants}>Return</Button><Button tone="light" onClick={() => setShowInvoiceHistory(true)}>Invoice History</Button>{tenantLease?.Status === "Closing" ? <Button tone="dark" onClick={() => void completeCloseOut()}>Complete Close Out</Button> : <Button tone="warning" onClick={() => setTab("Close Out")}>Close Out</Button>}<Button tone="warning" onClick={renewLease}>Renew</Button><Button onClick={saveAll}>Save</Button></div>
+        </div>}
+
+        {tab === "Lease/Rentals" && <div className="form-shell space-y-5">
           <Section title="Rent Details">
             <div className="mb-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {showSchedule("years", "Contract Term — Years")}
@@ -813,51 +808,12 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
               {rentRows.map(r => <tr key={r.id}><td className="px-3 py-2">{r.type}</td><td className="px-3 py-2">{r.description}</td><td className="px-3 py-2">{r.currency} {r.total.toLocaleString()}</td><td className="px-3 py-2">{r.date}</td><td className="px-3 py-2">{r.paid.toLocaleString()}</td><td className="px-3 py-2">{r.balance.toLocaleString()}</td><td className="px-3 py-2">{r.posted ? "Paid" : r.paid > 0 ? "Partially Paid" : "Pending"}</td></tr>)}
               {rentRows.length === 0 && <tr><td className="px-3 py-3 text-slate-500" colSpan={7}>No persisted schedule rows.</td></tr>}
             </SimpleTable>
-            <div className="mt-6 grid gap-5 lg:grid-cols-2">
-              <div className="rounded-xl border border-dashed border-slate-300 p-4">
-                <h4 className="mb-4 font-semibold text-slate-700">Supporting Documents</h4>
-                <div className="grid gap-3 sm:grid-cols-2"><Field label="Type" value={attachmentType} onChange={setAttachmentType} options={["Identification", "Contract", "Receipt", "Close-out", "Other"]}/><Field label="Title" value={attachmentTitle} onChange={setAttachmentTitle}/></div>
-                <label className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center hover:border-sky-400"><span className="text-2xl text-slate-400">⇧</span><span className="mt-2 text-sm font-medium text-slate-600">{attachmentFile ? attachmentFile.name : "Drag and drop a file or click to browse"}</span><input type="file" className="hidden" onChange={e => setAttachmentFile(e.target.files?.[0] ?? null)} /></label>
-                <Button onClick={uploadAttachment} >Upload</Button>
-                {attachments.length > 0 && <div className="mt-3 space-y-2">{attachments.map(document => <div key={document.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-2 text-xs"><span>{document.title} <span className="text-slate-400">({document.type})</span></span><div className="flex gap-3"><button className="text-sky-700" onClick={() => void downloadAttachment(document)}>Download</button><button className="text-rose-600" title="Delete" aria-label="Delete" onClick={() => void removeAttachment(document.id)}><Trash2 size={14}/></button></div></div>)}</div>}
-              </div>
+            <div className="mt-6">
               <div className="rounded-xl border border-slate-200 p-4">
                 <h4 className="mb-4 font-semibold text-slate-700">Rent actions</h4><p className="mb-4 text-sm leading-6 text-slate-500">Save the lease, preview its monthly schedule, then generate persisted rent rows. Agreement generation is available in the Agreements tab.</p>
                 <div className="flex flex-wrap gap-2"><Button tone="success" onClick={() => void generateRentSchedule()}>Generate Rents</Button><Button tone="warning" onClick={() => setTab("Agreements")}>Generate Contract</Button></div>
               </div>
             </div>
-          </Section>
-          <Section title="Reference">
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("referenceName", "Name")}{showForm("referenceAddress", "Address")}{showForm("referenceId", "ID")}{showForm("referencePhone", "Phone")}{showForm("referenceCompany", "Company")}{showForm("referenceEmail", "Email")}<div className="md:col-span-2 xl:col-span-3">{showForm("referenceComments", "Comments")}</div></div>
-          </Section>
-          <Section title="Previous Tenancy Detail">
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("previousBuilding", "Building")}{showForm("previousAddress", "Address")}<Field label="Start Date" type="date" value={form.previousStart ?? ""} onChange={v => updateForm("previousStart", v)}/><Field label="End Date" type="date" value={form.previousEnd ?? ""} onChange={v => updateForm("previousEnd", v)}/>{showForm("previousComments", "Comments")}</div>
-          </Section>
-          <Section title="Broker Details">
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("brokerName", "Name")}{showForm("brokerPaymentMethod", "Payment Method", false, ["Cheque", "Cash", "Bank Transfer"])}{showForm("brokerId", "ID")}{showForm("brokerPayDate", "Pay Date")}{showForm("brokerCost", "Cost")}{showForm("brokerReference", "Reference")}</div>
-          </Section>
-          <div className="flex flex-wrap justify-end gap-2"><Button tone="light" onClick={handleBackToTenants}>Return</Button><Button tone="light" onClick={() => setShowInvoiceHistory(true)}>Invoice History</Button>{tenantLease?.Status === "Closing" ? <Button tone="dark" onClick={() => void completeCloseOut()}>Complete Close Out</Button> : <Button tone="warning" onClick={() => setTab("Close Out")}>Close Out</Button>}<Button tone="warning" onClick={renewLease}>Renew</Button><Button onClick={saveAll}>Save</Button></div>
-        </div>}
-
-        {tab === "Other Details" && <div className="form-shell space-y-5">
-          <Section title="Reference"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("referenceName", "Name")}{showForm("referenceAddress", "Address")}{showForm("referenceId", "ID")}{showForm("referencePhone", "Phone")}{showForm("referenceCompany", "Company")}{showForm("referenceEmail", "Email")}<div className="md:col-span-2 xl:col-span-3">{showForm("referenceComments", "Comments")}</div></div></Section>
-          <Section title="Previous Tenancy Detail"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("previousBuilding", "Building")}{showForm("previousAddress", "Address")}<Field label="Start Date" type="date" value={form.previousStart ?? ""} onChange={v => updateForm("previousStart", v)}/><Field label="End Date" type="date" value={form.previousEnd ?? ""} onChange={v => updateForm("previousEnd", v)}/><div className="md:col-span-2 xl:col-span-3">{showForm("previousComments", "Comments")}</div></div></Section>
-          <Section title="Broker Details"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{showForm("brokerName", "Name")}{showForm("brokerPaymentMethod", "Payment Method", false, ["Cheque", "Cash", "Bank Transfer"])}{showForm("brokerId", "ID")}{showForm("brokerPayDate", "Pay Date")}{showForm("brokerCost", "Cost")}{showForm("brokerReference", "Reference")}</div></Section>
-          <Section title="Attachment Files">
-            <div className="grid gap-4 lg:grid-cols-[1fr_1.3fr]">
-              <div className="space-y-4">
-                <Field label="Type" value={attachmentType} onChange={setAttachmentType} options={["Identification", "Contract", "Receipt", "Other"]}/>
-                <Field label="Title" value={attachmentTitle} onChange={setAttachmentTitle}/>
-                <Button onClick={uploadAttachment}>Upload</Button>
-              </div>
-              <label className="flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 text-center hover:border-sky-400">
-                <span className="text-3xl text-slate-400">⇧</span><span className="mt-2 text-sm text-slate-600">{attachmentFile ? attachmentFile.name : "Drag and drop a file here or click"}</span>
-                <input type="file" className="hidden" onChange={e => setAttachmentFile(e.target.files?.[0] ?? null)} />
-              </label>
-            </div>
-            <div className="mt-5"><SimpleTable headers={["Attachment", "Title", "Type", "Uploaded", "Actions"]}>
-              {attachments.map(document => <tr key={document.id}><td className="px-4 py-3">{document.name}</td><td className="px-4 py-3">{document.title}</td><td className="px-4 py-3">{document.type}</td><td className="px-4 py-3">{document.updatedDate || "—"}</td><td className="px-4 py-3"><div className="flex flex-wrap gap-2"><Button tone="light" title="View" onClick={() => void previewAttachment(document)}><Eye size={14}/></Button><Button tone="light" onClick={() => void downloadAttachment(document)}>Download</Button><Button tone="light" onClick={() => void replaceAttachment(document)}>Replace</Button><Button tone="light" title="Edit" onClick={() => void editAttachmentMetadata(document)}><Pencil size={14}/></Button><Button tone="danger" onClick={() => void removeAttachment(document.id)}>Archive</Button></div></td></tr>)}
-            </SimpleTable>{attachments.length === 0 && <p className="px-3 py-3 text-sm text-slate-500">No documents attached.</p>}</div>
           </Section>
           <div className="flex justify-end"><Button onClick={saveAll}>Save changes</Button></div>
         </div>}

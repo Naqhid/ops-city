@@ -1,11 +1,9 @@
 /**
- * TenantStepperForm — 6-step wizard for creating a new tenant.
+ * TenantStepperForm — 4-step wizard for creating a new tenant.
  * Step 1: Allocation (org, building, floor, unit)
  * Step 2: Identity & Contact
  * Step 3: Rental / Contract details
- * Step 4: Previous landlord / lease details
- * Step 5: Referee, settlement, broker
- * Step 6: Documents
+ * Step 4: Documents
  *
  * Calls the same backend endpoints as TenantsPage:
  *   POST /api/tenants            → create tenant
@@ -13,12 +11,13 @@
  *   POST /api/tenant-files       → upload documents
  */
 import React, { useEffect, useMemo, useState } from 'react'
+import { countryOptions, ID_TYPES, TENANT_DOC_TYPES } from '../lib/countries'
 import { Check, ChevronLeft, ChevronRight, FileUp, Trash2, X } from 'lucide-react'
 import { apiRequest, apiUpload, createResource, listAll } from '../lib/api'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 type AnyRow = Record<string, any>
-type StepId = 1 | 2 | 3 | 4 | 5 | 6
+type StepId = 1 | 2 | 3 | 4
 
 interface Props {
   onCancel: () => void
@@ -31,6 +30,7 @@ const inp =
   'w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100'
 const lbl = 'mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500'
 const reqStar = <span className="ml-0.5 text-rose-500">*</span>
+
 
 function Field({
   label, value, onChange, type = 'text', required, options, placeholder, disabled,
@@ -74,9 +74,7 @@ const STEPS: { id: StepId; label: string }[] = [
   { id: 1, label: 'Allocation' },
   { id: 2, label: 'Identity & Contact' },
   { id: 3, label: 'Contract' },
-  { id: 4, label: 'Previous Lease' },
-  { id: 5, label: 'Referee & Broker' },
-  { id: 6, label: 'Documents' },
+  { id: 4, label: 'Documents' },
 ]
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -123,28 +121,13 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
     utilities: 'Personal', maintenance: 'Active',
   })
 
-  // ── Step 4 — Previous landlord ───────────────────────────────────────────
-  const [previous, setPrevious] = useState({
-    building: '', address: '', start: '', end: '', noticePeriod: '', noticeDate: '',
-    renewalDate: '', currency: 'QAR', amount: '', paymentMethod: 'Cheque', reference: '', comments: '',
-  })
-
-  // ── Step 5 — Referee, settlement, broker ─────────────────────────────────
-  const [referee, setReferee] = useState({
-    name: '', address: '', id: '', phone: '', company: '', email: '', comments: '',
-  })
-  const [settlement, setSettlement] = useState({
-    amount: '', date: '', paymentMethod: 'Cheque', reference: '', comments: '',
-  })
-  const [broker, setBroker] = useState({
-    name: '', id: '', cost: '', paymentMethod: 'Cheque', payDate: '', reference: '',
-  })
-
   // ── Step 6 — Documents ───────────────────────────────────────────────────
   const [docTitle, setDocTitle] = useState('')
-  const [docType, setDocType] = useState('Identification')
+  const [docType, setDocType] = useState('Identification (ID)')
   const [docFiles, setDocFiles] = useState<{ file: File; title: string; type: string }[]>([])
   const [pendingFile, setPendingFile] = useState<File | null>(null)
+  // The document type follows the ID type chosen on the Identity & Contact step.
+  useEffect(() => { if (step === 4 && identity.idType) setDocType(identity.idType) }, [step, identity.idType])
 
   // ─── Load data ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -230,34 +213,26 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
       Gender: identity.gender || null, DateOfBirth: identity.dateOfBirth ? toDbDate(identity.dateOfBirth) : null,
       MaritalStatus: identity.maritalStatus || null,
       ContactNo: identity.contactNo || null, ContactEmail: identity.contactEmail.trim(),
-      AddressLine1: identity.address1 || null, AddressLine2: identity.address2 || null,
       NatureOfEmployement: identity.natureOfWork || null,
       EmployementOrganization: identity.company || null, CompanyContact: identity.companyContact || null,
-      PassportNo: identity.passportNo || null,
-      PassportExpiry: identity.passportExpiry ? toDbDate(identity.passportExpiry) : null,
-      VisaNo: identity.visaNo || null,
-      VisaExpiry: identity.visaExpiry ? toDbDate(identity.visaExpiry) : null,
       IsRent: contract.isRentActive === 'Yes' ? 1 : 0,
       UtilitiesResponsibility: contract.utilities || null,
       MaintenanceResponsibility: contract.maintenance || null,
-      RefereeName: referee.name || null, RefereeAddress: referee.address || null,
-      RefereeID: referee.id || null, RefereePhone: referee.phone || null,
-      RefereeCompany: referee.company || null, RefereeEmail: referee.email || null,
-      RefereeComments: referee.comments || null,
-      PreviousBuilding: previous.building || null, PreviousAddress: previous.address || null,
-      PreviousStartDate: previous.start ? toDbDate(previous.start) : null,
-      PreviousEndDate: previous.end ? toDbDate(previous.end) : null,
-      PreviousComments: previous.comments || null,
-      BrokerName: broker.name || null, BrokerID: broker.id || null,
-      BrokerCost: broker.cost || null, BrokerPayMethod: broker.paymentMethod || null,
-      BrokerDate: broker.payDate ? toDbDate(broker.payDate) : null,
-      BrokerReference: broker.reference || null,
     }
     const saved = await createResource<AnyRow>('tenants', payload)
     const id = Number(saved.TenantID ?? saved.id ?? 0)
     setSavedTenantId(id)
+    await saveProfile(id)
     return id
   }
+
+  // Nationality, gender, DOB etc. have no column in the Tenant table; they are kept in TenantProfileDetails.
+  // Saved after step 2 and again after step 3 (utilities/maintenance are chosen on the contract step).
+  const saveProfile = (id: number) => apiRequest(`/tenants/${id}/profile-details`, { method: 'PUT', body: JSON.stringify({
+    Nationality: identity.nationality.trim(), Gender: identity.gender, MaritalStatus: identity.maritalStatus,
+    DateOfBirth: identity.dateOfBirth ? String(toDbDate(identity.dateOfBirth)).slice(0, 10) : null,
+    CompanyContact: identity.companyContact, UtilitiesResponsibility: contract.utilities, MaintenanceResponsibility: contract.maintenance,
+  }) }, { notify: false }).catch(e => setError(`Tenant saved, but nationality/profile details were not saved: ${e instanceof Error ? e.message : 'request failed'}`))
 
   // ─── Save lease (after step 3) ───────────────────────────────────────────
   const saveLeaseRecord = async (tenantId: number) => {
@@ -310,9 +285,10 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
       }
       if (step === 3 && savedTenantId) {
         await saveLeaseRecord(savedTenantId)
+        await saveProfile(savedTenantId)
         setNotice('Contract details saved.')
       }
-      setStep(s => (s < 6 ? (s + 1) as StepId : s))
+      setStep(s => (s < 4 ? (s + 1) as StepId : s))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save data. Try again.')
     } finally { setSaving(false) }
@@ -495,24 +471,18 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
           <Card title="Tenant Identity and Contact">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <Field label="Tenant name" value={identity.name} onChange={v => setIdentity(i => ({ ...i, name: v }))} required />
-              <Field label="ID type" value={identity.idType} onChange={v => setIdentity(i => ({ ...i, idType: v }))} required options={['Identification (ID)', 'Driving License', 'Passport', 'Commercial Registration No.', 'Residence Permit']} />
+              <Field label="ID type" value={identity.idType} onChange={v => setIdentity(i => ({ ...i, idType: v }))} required options={ID_TYPES} />
               <Field label="ID / Registration number" value={identity.idNumber} onChange={v => setIdentity(i => ({ ...i, idNumber: v }))} required />
               <Field label="ID expiry date" type="date" value={identity.idExpiry} onChange={v => setIdentity(i => ({ ...i, idExpiry: v }))} required />
-              <Field label="Nationality / Country" value={identity.nationality} onChange={v => setIdentity(i => ({ ...i, nationality: v }))} required />
+              <Field label="Nationality / Country" value={identity.nationality} onChange={v => setIdentity(i => ({ ...i, nationality: v }))} required options={countryOptions(identity.nationality)} />
               <Field label="Gender" value={identity.gender} onChange={v => setIdentity(i => ({ ...i, gender: v }))} options={['', 'Male', 'Female', 'Other']} />
               <Field label="Date of birth" type="date" value={identity.dateOfBirth} onChange={v => setIdentity(i => ({ ...i, dateOfBirth: v }))} />
               <Field label="Marital status" value={identity.maritalStatus} onChange={v => setIdentity(i => ({ ...i, maritalStatus: v }))} options={['', 'Single', 'Married', 'Divorced', 'Widowed']} />
               <Field label="Contact phone" value={identity.contactNo} onChange={v => setIdentity(i => ({ ...i, contactNo: v }))} />
               <Field label="Contact email" type="email" value={identity.contactEmail} onChange={v => setIdentity(i => ({ ...i, contactEmail: v }))} required />
-              <Field label="Address line 1" value={identity.address1} onChange={v => setIdentity(i => ({ ...i, address1: v }))} />
-              <Field label="Address line 2" value={identity.address2} onChange={v => setIdentity(i => ({ ...i, address2: v }))} />
               <Field label="Nature of work" value={identity.natureOfWork} onChange={v => setIdentity(i => ({ ...i, natureOfWork: v }))} options={['Employed', 'Self Employed', 'Business', 'Other']} />
               <Field label="Employer / company name" value={identity.company} onChange={v => setIdentity(i => ({ ...i, company: v }))} />
               <Field label="Company contact" value={identity.companyContact} onChange={v => setIdentity(i => ({ ...i, companyContact: v }))} />
-              <Field label="Passport number" value={identity.passportNo} onChange={v => setIdentity(i => ({ ...i, passportNo: v }))} />
-              <Field label="Passport expiry" type="date" value={identity.passportExpiry} onChange={v => setIdentity(i => ({ ...i, passportExpiry: v }))} />
-              <Field label="Visa number" value={identity.visaNo} onChange={v => setIdentity(i => ({ ...i, visaNo: v }))} />
-              <Field label="Visa expiry" type="date" value={identity.visaExpiry} onChange={v => setIdentity(i => ({ ...i, visaExpiry: v }))} />
               <div className="md:col-span-2 xl:col-span-3">
                 <label className="block"><span className={lbl}>General comments</span><textarea className={inp} rows={2} value={identity.comments} onChange={e => setIdentity(i => ({ ...i, comments: e.target.value }))} /></label>
               </div>
@@ -555,70 +525,8 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
           </Card>
         )}
 
-        {/* ── STEP 4: Previous landlord ────────────────────────────────── */}
-        {step === 4 && (
-          <Card title="Previous Landlord / Lease Details (optional)">
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              <Field label="Previous building / landlord" value={previous.building} onChange={v => setPrevious(p => ({ ...p, building: v }))} />
-              <Field label="Previous address" value={previous.address} onChange={v => setPrevious(p => ({ ...p, address: v }))} />
-              <Field label="Lease start date" type="date" value={previous.start} onChange={v => setPrevious(p => ({ ...p, start: v }))} />
-              <Field label="Lease end date" type="date" value={previous.end} onChange={v => setPrevious(p => ({ ...p, end: v }))} />
-              <Field label="Notice period" value={previous.noticePeriod} onChange={v => setPrevious(p => ({ ...p, noticePeriod: v }))} />
-              <Field label="Notice date" type="date" value={previous.noticeDate} onChange={v => setPrevious(p => ({ ...p, noticeDate: v }))} />
-              <Field label="Renewal date" type="date" value={previous.renewalDate} onChange={v => setPrevious(p => ({ ...p, renewalDate: v }))} />
-              <Field label="Currency" value={previous.currency} onChange={v => setPrevious(p => ({ ...p, currency: v.toUpperCase() }))} />
-              <Field label="Lease amount" type="number" value={previous.amount} onChange={v => setPrevious(p => ({ ...p, amount: v }))} />
-              <Field label="Payment method" value={previous.paymentMethod} onChange={v => setPrevious(p => ({ ...p, paymentMethod: v }))} options={['Cheque', 'Bank Transfer', 'Cash', 'Online']} />
-              <Field label="Reference" value={previous.reference} onChange={v => setPrevious(p => ({ ...p, reference: v }))} />
-              <div className="md:col-span-2 xl:col-span-3">
-                <label className="block"><span className={lbl}>Comments</span><textarea className={inp} rows={2} value={previous.comments} onChange={e => setPrevious(p => ({ ...p, comments: e.target.value }))} /></label>
-              </div>
-            </div>
-          </Card>
-        )}
-
-        {/* ── STEP 5: Referee, settlement, broker ──────────────────────── */}
-        {step === 5 && (
-          <>
-            <Card title="Reference / Referee">
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                <Field label="Referee name" value={referee.name} onChange={v => setReferee(r => ({ ...r, name: v }))} />
-                <Field label="Referee address" value={referee.address} onChange={v => setReferee(r => ({ ...r, address: v }))} />
-                <Field label="Referee ID" value={referee.id} onChange={v => setReferee(r => ({ ...r, id: v }))} />
-                <Field label="Referee phone" value={referee.phone} onChange={v => setReferee(r => ({ ...r, phone: v }))} />
-                <Field label="Referee company" value={referee.company} onChange={v => setReferee(r => ({ ...r, company: v }))} />
-                <Field label="Referee email" type="email" value={referee.email} onChange={v => setReferee(r => ({ ...r, email: v }))} />
-                <div className="md:col-span-2 xl:col-span-3">
-                  <label className="block"><span className={lbl}>Comments</span><textarea className={inp} rows={2} value={referee.comments} onChange={e => setReferee(r => ({ ...r, comments: e.target.value }))} /></label>
-                </div>
-              </div>
-            </Card>
-            <Card title="Settlement">
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                <Field label="Settlement amount" type="number" value={settlement.amount} onChange={v => setSettlement(s => ({ ...s, amount: v }))} />
-                <Field label="Settlement date" type="date" value={settlement.date} onChange={v => setSettlement(s => ({ ...s, date: v }))} />
-                <Field label="Payment method" value={settlement.paymentMethod} onChange={v => setSettlement(s => ({ ...s, paymentMethod: v }))} options={['Cheque', 'Bank Transfer', 'Cash']} />
-                <Field label="Reference" value={settlement.reference} onChange={v => setSettlement(s => ({ ...s, reference: v }))} />
-                <div className="md:col-span-2 xl:col-span-3">
-                  <label className="block"><span className={lbl}>Comments</span><textarea className={inp} rows={2} value={settlement.comments} onChange={e => setSettlement(s => ({ ...s, comments: e.target.value }))} /></label>
-                </div>
-              </div>
-            </Card>
-            <Card title="Broker">
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                <Field label="Broker name" value={broker.name} onChange={v => setBroker(b => ({ ...b, name: v }))} />
-                <Field label="Broker ID" value={broker.id} onChange={v => setBroker(b => ({ ...b, id: v }))} />
-                <Field label="Broker fee / cost" type="number" value={broker.cost} onChange={v => setBroker(b => ({ ...b, cost: v }))} />
-                <Field label="Payment method" value={broker.paymentMethod} onChange={v => setBroker(b => ({ ...b, paymentMethod: v }))} options={['Cheque', 'Bank Transfer', 'Cash']} />
-                <Field label="Payment date" type="date" value={broker.payDate} onChange={v => setBroker(b => ({ ...b, payDate: v }))} />
-                <Field label="Reference" value={broker.reference} onChange={v => setBroker(b => ({ ...b, reference: v }))} />
-              </div>
-            </Card>
-          </>
-        )}
-
         {/* ── STEP 6: Documents ────────────────────────────────────────── */}
-        {step === 6 && (
+        {step === 4 && (
           <Card title="Documents">
             {/* Upload area */}
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 mb-5">
@@ -626,7 +534,7 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
                 <label className="block">
                   <span className={lbl}>Document type</span>
                   <select className={inp} value={docType} onChange={e => setDocType(e.target.value)}>
-                    {['Identification', 'Contract', 'Passport Copy', 'Visa', 'Registration', 'Invoice', 'Payment Receipt', 'Other'].map(t => <option key={t}>{t}</option>)}
+                    {TENANT_DOC_TYPES.map(t => <option key={t}>{t}</option>)}
                   </select>
                 </label>
                 <label className="block">
@@ -639,7 +547,7 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
                     <FileUp size={15} />
                     <span className="truncate">{pendingFile ? pendingFile.name : 'Choose file…'}</span>
                   </div>
-                  <input type="file" className="sr-only" onChange={e => setPendingFile(e.target.files?.[0] ?? null)} />
+                  <input type="file" className="sr-only" onChange={e => { const f = e.target.files?.[0] ?? null; setPendingFile(f); setDocTitle(f ? f.name : '') }} />
                 </label>
               </div>
               <button
@@ -718,7 +626,7 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
                 <ChevronLeft size={16} /> Back
               </button>
             )}
-            {step < 6 ? (
+            {step < 4 ? (
               <button
                 type="button"
                 onClick={goNext}

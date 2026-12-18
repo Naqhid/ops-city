@@ -9,7 +9,10 @@ const router = Router();
 router.use(requireOrganization);
 const upload = multer({storage: multer.memoryStorage(), limits: {fileSize: 10 * 1024 * 1024, files: 1}});
 const bad = (message, status = 400) => Object.assign(new Error(message), {status});
-const typeIds = {Identification: 1, Contract: 2, Receipt: 3, Other: 4, 'Close-out': 5};
+const typeIds = {Identification: 1, Contract: 2, Receipt: 3, Other: 4, 'Close-out': 5,
+  // ID types chosen on the tenant identity step are stored as Identification documents.
+  'Identification (ID)': 1, 'Driving License': 1, Passport: 1, 'Commercial Registration No.': 1, 'Residence Permit': 1,
+  'Payment Receipt': 3, Invoice: 4};
 const allowedTypes = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/plain',
   'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
