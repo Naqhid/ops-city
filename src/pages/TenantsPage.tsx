@@ -150,7 +150,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     setLoading(true);
     setApiError("");
     try {
-    const [bRows,tenantDirectory,fRows,uRows,profileRows,tenantProfiles] = await Promise.all([listAll<Record<string, any>>("buildings"), apiRequest<{data: Record<string, any>[]}>("/workflows/tenant-directory"), listAll<Record<string, any>>("floors"), listAll<Record<string, any>>("units"), apiRequest<{data: Record<string, any>[]}>("/building-profiles", undefined, { notify: false }).then(r => r.data).catch(() => [] as Record<string, any>[]), apiRequest<{data: Record<string, any>[]}>("/tenant-profile-details", undefined, { notify: false }).then(r => r.data).catch(() => [] as Record<string, any>[])]);
+    const [bRows,tenantDirectory,fRows,uRows,profileRows,tenantProfiles] = await Promise.all([listAll<Record<string, any>>("buildings"), apiRequest<{data: Record<string, any>[]}>("/workflows/tenant-directory"), listAll<Record<string, any>>("floors"), listAll<Record<string, any>>("units"), apiRequest<{data: Record<string, any>[]}>("/building-profiles").then(r => r.data).catch(() => [] as Record<string, any>[]), apiRequest<{data: Record<string, any>[]}>("/tenant-profile-details").then(r => r.data).catch(() => [] as Record<string, any>[])]);
     const buildingProfiles = new Map(profileRows.map(p => [String(p.BuildingID), p]));
     const profilesByTenant = new Map(tenantProfiles.map(({TenantID, OrganizationID, UpdatedBy, UpdatedAt, ...rest}) => [String(TenantID), rest]));
     const tRows = tenantDirectory.data;
@@ -417,7 +417,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
         : await createResource<Record<string, any>>("tenants", payload, { notify: false });
       // These fields have no Tenant column; they are stored in TenantProfileDetails.
       const profile = {Nationality: form.nationality.trim(), Gender: form.gender || null, MaritalStatus: form.maritalStatus || null, DateOfBirth: form.dateOfBirth ? dateForInput(form.dateOfBirth) : null, CompanyContact: form.companyContact || null, UtilitiesResponsibility: form.utilities || null, MaintenanceResponsibility: form.maintenance || null};
-      await apiRequest(`/tenants/${saved.TenantID}/profile-details`, {method: "PUT", body: JSON.stringify(profile)}, { notify: false })
+      await apiRequest(`/tenants/${saved.TenantID}/profile-details`, {method: "PUT", body: JSON.stringify(profile)})
         .catch(e => notify(`Tenant saved, but nationality/profile details were not saved: ${e instanceof Error ? e.message : "request failed"}`));
       const unit = unitRows.find(row => String(row.UnitID) === String(saved.UnitID));
       const floor = floorRows.find(row => String(row.FloorID) === String(saved.FloorID ?? unit?.Floor_FloorID));
