@@ -387,3 +387,69 @@ td small,.data-table td small{font-size:12px}
 .tm-filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:0 16px 16px}
 .tm-filters select{width:auto!important;min-width:170px;flex:0 1 auto}
 .tm-filters label{white-space:nowrap}
+
+/* Searchable dropdown popup (src/lib/searchableSelect.ts) */
+.ss-pop{position:fixed;z-index:10000;background:#fff;border:1px solid #dbe3ef;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:8px;display:flex;flex-direction:column;gap:6px;max-height:320px}
+.ss-search{width:100%;height:36px;border:1px solid #dfe6f0;border-radius:8px;padding:0 10px;font-size:13px;color:#1f2937;background:#f8fafc}
+.ss-search:focus{border-color:#2563eb;outline:3px solid #2563eb18;background:#fff}
+.ss-list{list-style:none;margin:0;padding:0;overflow-y:auto;max-height:262px}
+.ss-list li{padding:8px 10px;border-radius:7px;font-size:13px;color:#334155;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ss-list li.ss-active{background:#eff5ff;color:#1d4ed8}
+.ss-list li.ss-selected{font-weight:700;color:#1d4ed8}
+.ss-list li.ss-selected::after{content:"\2713";float:right;margin-left:8px}
+.ss-list li.ss-disabled{color:#a3adbb;cursor:not-allowed}
+.ss-list li.ss-group{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#8a96a7;cursor:default;padding-top:10px}
+.ss-list li.ss-empty{color:#8a96a7;cursor:default}
+
+/* ==========================================================================
+   App-wide Buildings theme. Scoped to .app-theme (every page except the Dashboard),
+   so older shared classes look like the Manage Buildings / Tenants pages.
+   ========================================================================== */
+.app-theme .page-stack{gap:18px}
+.app-theme .page-header{justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.app-theme .page-header:empty{display:none}
+/* panels and toolbars */
+.app-theme .panel{border:1px solid #e7ebf2;border-radius:16px;box-shadow:0 8px 24px rgba(25,45,80,.04)}
+.app-theme .toolbar{gap:12px;flex-wrap:wrap;padding:0 0 16px}
+.app-theme .toolbar label{font-size:12px;color:#64748b}
+.app-theme .toolbar select{height:38px;border:1px solid #dfe6f0;border-radius:8px;color:#334155}
+.app-theme .search{height:42px;width:auto;min-width:260px;flex:1 1 260px;border:1px solid #dfe6f0;border-radius:8px}
+.app-theme .search input{font-size:13px;color:#1f2937}
+/* tables */
+.app-theme .table-scroll{border:1px solid #e6ebf3;border-radius:10px}
+.app-theme th{background:#f0f5fb;color:#334155;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.3px;padding:12px;border-top:0;border-bottom:1px solid #e6ebf3}
+.app-theme th:first-child,.app-theme th:last-child{border-radius:0}
+.app-theme td{font-size:13px;color:#334155;padding:11px 12px;border-bottom:1px solid #edf1f6}
+.app-theme tbody tr:hover td{background:#f8fbff}
+.app-theme .link{color:#2563eb;text-decoration:underline;font-weight:800}
+.app-theme .cell-sub{font-size:11px}
+.app-theme .status{font-size:11px;padding:5px 10px}
+.app-theme .badge{font-size:10px}
+.app-theme .row-actions{gap:6px}
+.app-theme .row-actions button{width:31px;height:31px;border:1px solid #dce7f7;border-radius:8px;background:#f5f9ff;color:#2563eb}
+.app-theme .row-actions button:hover{background:#dbeafe;border-color:#2563eb}
+.app-theme .pagination{font-size:12px;color:#64748b}
+.app-theme .pagination button{height:32px;min-width:32px;border-radius:8px;font-size:12px}
+.app-theme .pagination button.current{background:#2563eb;border-color:#2563eb;color:#fff}
+/* forms: field-wrap / field look like bm-field, form-card like bm-section */
+.app-theme .field-wrap>span,.app-theme .field>span{color:#374151;font-size:13px;font-weight:600}
+.app-theme .field-wrap em,.app-theme .field i{color:#e34b64;font-style:normal;margin-right:4px}
+.app-theme .field{display:flex;flex-direction:column;gap:7px;min-width:0}
+.app-theme .field-wrap input,.app-theme .field-wrap select,.app-theme .field input,.app-theme .field select{height:42px;border:1px solid #dfe6f0;border-radius:8px;background:#fff;padding:0 12px;color:#1f2937;font-size:14px;width:100%;min-width:0}
+.app-theme .field-wrap textarea,.app-theme .field textarea{border:1px solid #dfe6f0;border-radius:8px;background:#fff;padding:9px 12px;color:#1f2937;font-size:14px;width:100%}
+.app-theme .field-wrap input:focus,.app-theme .field-wrap select:focus,.app-theme .field-wrap textarea:focus,.app-theme .field input:focus,.app-theme .field select:focus,.app-theme .field textarea:focus{border-color:#2563eb;outline:3px solid #2563eb18}
+.app-theme .form-card{border:1px solid #e5eaf2;border-radius:15px;padding:21px;box-shadow:0 8px 24px rgba(25,45,80,.035)}
+.app-theme .form-card-head{gap:12px;margin-bottom:20px}
+.app-theme .form-card-head>span{width:40px;height:40px;border-radius:12px;background:#dbeafe;color:#2563eb}
+.app-theme .form-card-head h2,.app-theme .form-card-head h3{margin:0;color:#1d4ed8;font-size:16px}
+.app-theme .form-card-head p{margin:4px 0 0;color:#8995a8;font-size:11px}
+/* tabs and editor headers */
+.app-theme .tabs{border:0;border-bottom:1px solid #e5eaf2;border-radius:0;padding:0 6px;background:transparent;width:auto;gap:5px}
+.app-theme .tabs button{padding:13px 20px;border-radius:10px 10px 0 0;font-size:13px;font-weight:750;color:#66748b;box-shadow:none}
+.app-theme .tabs button.active{background:#1d4ed8;color:#fff}
+.app-theme .editor-top h1{font-size:22px;color:#1d4ed8}
+.app-theme .back-btn,.app-theme .template-btn,.app-theme .edit-btn{border-radius:8px;min-height:38px;font-size:13px;font-weight:600;color:#2563eb;background:#fff;border:1px solid #dfe6f0}
+.app-theme .back-btn:hover,.app-theme .template-btn:hover,.app-theme .edit-btn:hover{background:#dbeafe;border-color:#2563eb}
+/* modals */
+.app-theme ~ .modal-backdrop .modal,.modal-backdrop .modal{border-radius:16px}
+.modal-head h2{color:#1d4ed8}

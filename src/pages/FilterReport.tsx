@@ -32,7 +32,7 @@ export function FilterReport({ title, filter, headers, rows = [], resource, filt
     const keys = columns.length ? columns : Object.keys(r)
     return headers.map((_, i) => normalize(r[keys[i] ?? Object.keys(r)[i]]))
   }) : rows
-  return <div className="page-stack">
+  return <div className="page-stack bm-root">
     <PageHeader title={title} subtitle="Filter and export portfolio ownership and investment information." />
     <div className="panel">
       <div className="single-filter">
@@ -40,8 +40,8 @@ export function FilterReport({ title, filter, headers, rows = [], resource, filt
         {resource && <button className="secondary-btn" onClick={() => setRefresh(v => v + 1)} disabled={loading}><RefreshCw size={16}/> Refresh</button>}
         <button className="secondary-btn" onClick={() => exportCsv(headers, liveRows, `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`)}><Download size={16}/> Export</button>
       </div>
-      {error && <p role="alert" className="error-text">{error}</p>}
-      {loading && <p className="muted">Loading report data…</p>}
+      {error && <div role="alert" className="bm-message">{error}</div>}
+      {loading && <div className="bm-message">Loading report data…</div>}
       <TableWrap><TableHead>{headers.map(h => <Th key={h}>{h}</Th>)}</TableHead>
         <tbody>{liveRows.map((r, i) => <tr key={i}>{r.map((x, j) => <td key={j}>{j === 0 ? <b>{x}</b> : x}</td>)}</tr>)}
         {!loading && !liveRows.length && <tr><td colSpan={headers.length} className="empty-state">{error ? 'Could not load data.' : 'No records found.'}</td></tr>}</tbody>

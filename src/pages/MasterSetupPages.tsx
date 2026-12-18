@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Eye, Pencil, Plus, Trash2, Users, X, ChevronDown } from 'lucide-react'
+import { Eye, Pencil, Plus, Trash2, Users, X, ChevronDown, RefreshCw, Building2, MapPin, UserRound, CalendarClock, FileText, ShieldCheck, KeyRound, Lock } from 'lucide-react'
 import { apiRequest } from '../lib/api'
-import { DataTable, TableWrap, TableHead, Th } from '../shared'
+import { DataTable, PageHeader, Status, TableWrap, TableHead, Th } from '../shared'
+import '../styles/master-setup.css'
 
 export type AuthUser = { id: number | string; email: string; username: string; name: string; role: string; roles?: string[]; organizationId?: number | null; organizationName?: string | null; permissions?: string[] }
 
@@ -59,43 +60,43 @@ function useList<T>(resource: string) {
 
 function Modal({ title, onClose, onSave, saving, error, children, disabled = false, wide = false }: { title: string; onClose: () => void; onSave: () => void; saving: boolean; error: string; children: React.ReactNode; disabled?: boolean; wide?: boolean }) {
   return <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-    <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={{ width: 'min(900px,96vw)', maxHeight: '90vh', overflow: 'auto' }}>
+    <div className={`modal ms-modal${wide ? ' ms-modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
       <div className="modal-head"><h2>{title}</h2><button type="button" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
-      <div className="modal-body form-cols-3" style={{ display: 'grid', gap: 14 }}>{error && <div role="alert" style={{ color: '#b91c1c', fontSize: 14 }}>{error}</div>}{children}</div>
+      <div className="modal-body ms-modal-body">{error && <div role="alert" className="bm-message">{error}</div>}{children}</div>
       <div className="modal-foot"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button type="button" className="primary-btn" onClick={onSave} disabled={saving || disabled}>{saving ? 'Saving…' : 'Save'}</button></div>
     </div></div>
 }
 function Input({ label, value, onChange, type = 'text', disabled = false, required = false, hint }: { label: string; value: string | number | null | undefined; onChange?: (v: string) => void; type?: string; disabled?: boolean; required?: boolean; hint?: string }) {
-  return <label style={{ display: 'grid', gap: 5, fontSize: 14, fontWeight: 600, color: '#344256' }}>
-    <span>{label}{required && <span style={{ color: '#d14343' }}> *</span>}</span>
-    <input type={type} value={value ?? ''} disabled={disabled} onChange={e => onChange?.(e.target.value)}
-      style={{ padding: '10px 12px', border: '1px solid #cfd8e6', borderRadius: 6, fontWeight: 400, fontSize: 14, background: disabled ? '#f1f5f9' : undefined }} />
-    {hint && <span style={{ fontSize: 12, color: '#94a3b8', fontWeight: 400 }}>{hint}</span>}
+  return <label className="bm-field">
+    <span>{required && <i>*</i>}{label}</span>
+    <input type={type} value={value ?? ''} disabled={disabled} onChange={e => onChange?.(e.target.value)} />
+    {hint && <small className="ms-hint">{hint}</small>}
   </label>
 }
 function Select({ label, value, onChange, options, disabled = false }: { label: string; value: string | number | null | undefined; onChange: (v: string) => void; options: [string | number, string][]; disabled?: boolean }) {
-  return <label style={{ display: 'grid', gap: 5, fontSize: 14, fontWeight: 600, color: '#344256' }}>{label}
-    <select value={value ?? ''} disabled={disabled} onChange={e => onChange(e.target.value)}
-      style={{ padding: '10px 12px', border: '1px solid #cfd8e6', borderRadius: 6, fontWeight: 400, fontSize: 14, background: disabled ? '#f1f5f9' : undefined }}>
+  return <label className="bm-field">
+    <span>{label}</span>
+    <select value={value ?? ''} disabled={disabled} onChange={e => onChange(e.target.value)}>
       {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
     </select>
   </label>
 }
 
-// Grey bordered section used inside dialogs (same look as the Organization add/edit sections)
-function FormSection({ title, hint, action, grid = false, children }: { title: string; hint?: string; action?: React.ReactNode; grid?: boolean; children: React.ReactNode }) {
-  return <div style={{ background: '#f8fafc', border: '1px solid #e5eaf1', borderRadius: 10, padding: 18 }}>
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-      <div><div style={{ fontSize: 12, fontWeight: 700, color: '#64748b', letterSpacing: 1, textTransform: 'uppercase' }}>{title}</div>{hint && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>{hint}</div>}</div>
-      {action}
-    </div>
-    {grid ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 14, alignItems: 'start' }}>{children}</div> : children}
-  </div>
+// Buildings-theme section card: icon + title + note header, optional header action, optional 3-column field grid
+function FormSection({ title, hint, action, grid = false, icon, children }: { title: string; hint?: string; action?: React.ReactNode; grid?: boolean; icon?: React.ReactNode; children: React.ReactNode }) {
+  return <section className="bm-section">
+    <header>
+      {icon && <span>{icon}</span>}
+      <div><h3>{title}</h3>{hint && <p>{hint}</p>}</div>
+      {action && <div className="ms-section-action">{action}</div>}
+    </header>
+    {grid ? <div className="bm-fields">{children}</div> : children}
+  </section>
 }
 // Toggle pill used for roles and permissions
 function Chip({ on, label, onClick, disabled = false }: { on: boolean; label: string; onClick: () => void; disabled?: boolean }) {
-  return <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, border: `1px solid ${on ? '#93b4f5' : '#d5deea'}`, background: on ? '#eff5ff' : '#fff', color: on ? '#1d4ed8' : '#475569', borderRadius: 8, padding: '6px 12px 6px 10px', fontSize: 13, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.6 : 1, textTransform: 'capitalize', userSelect: 'none', transition: 'background .15s,border-color .15s,color .15s' }}>
-    <input type="checkbox" checked={on} disabled={disabled} onChange={onClick} style={{ width: 16, height: 16, margin: 0, accentColor: '#2563eb', cursor: 'inherit' }} />
+  return <label className={`ms-chip${on ? ' on' : ''}${disabled ? ' disabled' : ''}`}>
+    <input type="checkbox" checked={on} disabled={disabled} onChange={onClick} />
     {label}
   </label>
 }
@@ -112,25 +113,22 @@ function CountrySelect({ label, value, onChange, required }: { label: string; va
     return () => document.removeEventListener('mousedown', handler)
   }, [])
   const selected = COUNTRIES.find(c => c.name === value)
-  return <div ref={ref} style={{ display: 'grid', gap: 5, fontSize: 14, fontWeight: 600, color: '#344256', position: 'relative' }}>
-    <span>{label}{required && <span style={{ color: '#d14343' }}> *</span>}</span>
-    <button type="button" onClick={() => { setOpen(o => !o); setQ('') }}
-      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', border: '1px solid #cfd8e6', borderRadius: 6, fontWeight: 400, fontSize: 14, background: '#fff', cursor: 'pointer', textAlign: 'left' }}>
-      <span style={{ color: selected ? '#1e293b' : '#94a3b8' }}>{selected ? selected.name : 'Select country…'}</span>
-      <ChevronDown size={15} style={{ color: '#94a3b8', flexShrink: 0 }} />
+  return <div ref={ref} className="bm-field ms-country">
+    <span>{required && <i>*</i>}{label}</span>
+    <button type="button" className="ms-country-btn" onClick={() => { setOpen(o => !o); setQ('') }}>
+      <span className={selected ? undefined : 'placeholder'}>{selected ? selected.name : 'Select country…'}</span>
+      <ChevronDown size={15} />
     </button>
-    {open && <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 100, background: '#fff', border: '1px solid #cfd8e6', borderRadius: 8, boxShadow: '0 8px 24px #0001', marginTop: 4 }}>
-      <div style={{ padding: '8px 10px', borderBottom: '1px solid #f0f4f8' }}>
-        <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search country…"
-          style={{ width: '100%', padding: '7px 10px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, boxSizing: 'border-box' }} />
+    {open && <div className="ms-country-menu">
+      <div className="ms-country-search">
+        <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search country…" />
       </div>
-      <div style={{ maxHeight: 200, overflowY: 'auto' }}>
-        {filtered.length === 0 && <div style={{ padding: '10px 14px', fontSize: 13, color: '#94a3b8' }}>No countries found</div>}
-        {filtered.map(c => <button key={c.name} type="button"
-          onClick={() => { onChange(c.name, c.currency); setOpen(false); setQ('') }}
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '9px 14px', border: 'none', background: c.name === value ? '#eff6ff' : 'transparent', cursor: 'pointer', fontSize: 14, textAlign: 'left', color: c.name === value ? '#1d4ed8' : '#1e293b', fontWeight: c.name === value ? 600 : 400 }}>
+      <div className="ms-country-list">
+        {filtered.length === 0 && <p>No countries found</p>}
+        {filtered.map(c => <button key={c.name} type="button" className={c.name === value ? 'active' : undefined}
+          onClick={() => { onChange(c.name, c.currency); setOpen(false); setQ('') }}>
           <span>{c.name}</span>
-          <span style={{ fontSize: 12, color: '#94a3b8' }}>{c.code}</span>
+          <small>{c.code}</small>
         </button>)}
       </div>
     </div>}
@@ -146,10 +144,10 @@ function ConfirmDialog({ title, message, confirmLabel = 'Confirm', danger = fals
   const [value, setValue] = useState('')
   const disabled = !!(withInput && inputRequired && !value.trim())
   return <div className="modal-backdrop" role="presentation">
-    <div className="modal" role="dialog" aria-modal="true" style={{ width: 'min(480px,100%)', maxHeight: '90vh', overflow: 'auto' }}>
+    <div className="modal ms-modal-sm" role="dialog" aria-modal="true">
       <div className="modal-head"><h2>{title}</h2><button type="button" onClick={onCancel} aria-label="Close"><X size={20} /></button></div>
-      <div className="modal-body" style={{ display: 'grid', gap: 12 }}>
-        <p style={{ margin: 0, fontSize: 14, color: '#475569', lineHeight: 1.6 }}>{message}</p>
+      <div className="modal-body ms-modal-body">
+        <p className="ms-dialog-text">{message}</p>
         {withInput && <Input label={inputLabel ?? 'Reason'} required={inputRequired} value={value} onChange={setValue} />}
       </div>
       <div className="modal-foot">
@@ -160,16 +158,14 @@ function ConfirmDialog({ title, message, confirmLabel = 'Confirm', danger = fals
   </div>
 }
 
+// Head: page title goes to the top bar (PageHeader); only the add action renders in the page
 const Head = ({ title, onAdd, addLabel }: { title: string; onAdd?: () => void; addLabel: string }) =>
-  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-    <h2 style={{ color: '#b91c1c', fontSize: 19, fontWeight: 700, margin: 0 }}>{title}</h2>
-    {onAdd && <button className="primary-btn" onClick={onAdd}><Plus size={15} /> {addLabel}</button>}
-  </div>
+  <PageHeader title={title} action={onAdd ? <button className="primary-btn" onClick={onAdd}><Plus size={17} /> {addLabel}</button> : undefined} />
 
 // PageActions: shows only the action button — title is already in the breadcrumb
 const PageActions = ({ onAdd, addLabel }: { onAdd?: () => void; addLabel: string }) =>
-  onAdd ? <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 18 }}>
-    <button className="primary-btn" onClick={onAdd}><Plus size={15} /> {addLabel}</button>
+  onAdd ? <div className="flex flex-wrap items-center justify-end gap-3 p-4">
+    <button className="primary-btn" onClick={onAdd}><Plus size={17} /> {addLabel}</button>
   </div> : null
 function useSave(resource: string, close: () => void, reload: () => void, onSuccess?: (message: string) => void) {
   const [saving, setSaving] = useState(false); const [error, setError] = useState('')
@@ -237,23 +233,25 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, onEdit
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not delete organization') }
   }
 
-  return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12, fontSize: 14 }}>{error}</div>}
-    {notice && <div role="status" style={{ color: '#047857', marginBottom: 12, fontSize: 14 }}>{notice}</div>}
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+  return <div className="page-stack bm-root">
+    <PageHeader title="Manage Organizations" subtitle="Manage organizations, their contacts, addresses and subscriptions." />
+    <div className="panel">
+    {error && <div role="alert" className="bm-message">{error}</div>}
+    {notice && <div role="status" className="bm-message ms-notice">{notice}</div>}
+    <div className="flex flex-wrap items-center gap-3 p-4">
       <label className="search" style={{ flex: '1 1 260px' }}>
-        <input aria-label="Search organizations" placeholder="Search code, name, address, city, country, phone, or email" value={search} onChange={e => setSearch(e.target.value)} style={{ fontSize: 14 }} />
+        <input aria-label="Search organizations" placeholder="Search code, name, address, city, country, phone, or email" value={search} onChange={e => setSearch(e.target.value)} />
       </label>
-      <button className="secondary-btn" onClick={reload}>Refresh</button>
-      {isAdmin && onAddNew && <button className="primary-btn" onClick={onAddNew}><Plus size={15} /> New Organization</button>}
+      <button className="secondary-btn" onClick={reload}><RefreshCw size={15} /> Refresh</button>
+      {isAdmin && onAddNew && <button className="primary-btn" onClick={onAddNew}><Plus size={17} /> New Organization</button>}
     </div>
-    <DataTable data={rows.map(o => ({ ...o, cityCountry: [o.City, o.Country].filter(Boolean).join(' / '), phoneEmail: [o.Phone, o.Email].filter(Boolean).join(' / '), statusLabel: o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active' }))} columns={[{key:'OrgCode',label:'Code'},{key:'Name',label:'Name'},{key:'AddLine1',label:'Address'},{key:'cityCountry',label:'City / Country'},{key:'phoneEmail',label:'Phone / Email'},{key:'Currency',label:'Currency'},{key:'EndDateSubsc',label:'Subscription end',render:v=>v?.slice(0,10) ?? '—'},{key:'statusLabel',label:'Status'},{key:'actions',label:'Actions',sortable:false,render:(_,o)=><div style={{whiteSpace:'nowrap'}}>{onViewProfile && <button className="edit-btn" title="View" aria-label="View" onClick={() => onViewProfile(o.OrganizationID)}><Eye size={14}/></button>}{isAdmin && <><button className="edit-btn" title="Edit" aria-label="Edit" onClick={() => onEdit?.(o)}><Pencil size={14}/></button><button className="edit-btn" title="Delete" aria-label="Delete" style={{color:'#b91c1c'}} onClick={() => setDeleteTarget(o)}><Trash2 size={14}/></button></>}</div>}] }
+    <DataTable data={rows.map(o => ({ ...o, cityCountry: [o.City, o.Country].filter(Boolean).join(' / '), phoneEmail: [o.Phone, o.Email].filter(Boolean).join(' / '), statusLabel: o.Status === 2 ? 'Archived' : o.Status === 0 ? 'Inactive' : 'Active' }))} columns={[{key:'OrgCode',label:'Code',render:(v,o)=>onViewProfile ? <button className="bm-link" onClick={() => onViewProfile(o.OrganizationID)}>{v || '—'}</button> : (v || '—')},{key:'Name',label:'Name',render:v=><b>{v}</b>},{key:'AddLine1',label:'Address'},{key:'cityCountry',label:'City / Country'},{key:'phoneEmail',label:'Phone / Email'},{key:'Currency',label:'Currency'},{key:'EndDateSubsc',label:'Subscription end',render:v=>v?.slice(0,10) ?? '—'},{key:'statusLabel',label:'Status',render:v=><span className={v === 'Active' ? undefined : 'ms-off'}><Status>{v}</Status></span>},{key:'actions',label:'Actions',sortable:false,render:(_,o)=><div className="bm-row-actions">{onViewProfile && <button title="View" aria-label="View" onClick={() => onViewProfile(o.OrganizationID)}><Eye size={14}/></button>}{isAdmin && <><button title="Edit" aria-label="Edit" onClick={() => onEdit?.(o)}><Pencil size={14}/></button><button className="ms-danger" title="Delete" aria-label="Delete" onClick={() => setDeleteTarget(o)}><Trash2 size={14}/></button></>}</div>}] }
       pageSize={limit}
       onPageSizeChange={v => { setLimit(v); setPage(1) }}
       searchable={false}
       emptyMessage={loading ? 'Loading organizations…' : 'No organizations match your search.'} />
     {totalPages > 1 && (
-      <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+      <div className="ms-pager">
         <button className="pagination-btn" disabled={page === 1} onClick={() => setPage(1)}>«</button>
         <button className="pagination-btn" disabled={page === 1} onClick={() => setPage(p => p - 1)}>‹ Prev</button>
         {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
@@ -268,7 +266,7 @@ export function OrganizationsPage({ currentUser, onViewProfile, onAddNew, onEdit
         <button className="pagination-btn" disabled={page === totalPages} onClick={() => setPage(totalPages)}>»</button>
       </div>
     )}
-  </section>
+  </div>
   {archiveTarget && (archiveTarget.Status === 2
     ? <ConfirmDialog title={`Restore ${archiveTarget.Name}`} message={`This will restore "${archiveTarget.Name}" to Active status.`} confirmLabel="Restore" onCancel={() => setArchiveTarget(null)} onConfirm={() => void doArchive(archiveTarget)} />
     : <ConfirmDialog title={`Archive ${archiveTarget.Name}`} message="Archiving will mark this organization as inactive. Enter a reason to continue." confirmLabel="Archive" danger withInput inputLabel="Reason for archiving" inputRequired onCancel={() => setArchiveTarget(null)} onConfirm={reason => void doArchive(archiveTarget, reason)} />
@@ -294,82 +292,65 @@ export function OrganizationNewPage({ currentUser, onBack, onSaved }: { currentU
     finally { setSaving(false) }
   }
 
-  const sectionStyle: React.CSSProperties = { background: '#f8fafc', borderRadius: 10, padding: 20, border: '1px solid #e5eaf1' }
-  const sectionLabel: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: '#64748b', letterSpacing: 1, marginBottom: 14, textTransform: 'uppercase' }
-  const grid2: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 14, alignItems: 'start' }
-  const span2: React.CSSProperties = { gridColumn: 'auto' }
-
-  return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
-      <button className="secondary-btn" onClick={onBack}>← Back to Organizations</button>
-    </div>
-    {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 16, padding: '10px 14px', background: '#fef2f2', borderRadius: 6, fontSize: 14 }}>{error}</div>}
-    <div style={{ display: 'grid', gap: 18, width: '100%' }}>
-
-      <div style={sectionStyle}>
-        <div style={sectionLabel}>Basic Information</div>
-        <div style={grid2}>
-          <div style={span2}><Input label="Organization name" required value={form.Name} onChange={set('Name')} /></div>
-          <div>
-            <Input label="Organization code" value={form.OrgCode} disabled
-              hint={`Auto-generated on save (e.g. CA${COUNTRIES.find(c => c.name === form.Country)?.code ?? 'QAT'}ORG00000001)`} />
-          </div>
-          <Input label="Phone" required value={form.Phone} onChange={set('Phone')} />
-          <div style={span2}><Input label="Email" required type="email" value={form.Email} onChange={set('Email')} /></div>
-          <Input label="Website" value={form.Website} onChange={set('Website')} />
-        </div>
-      </div>
-
-      <div style={sectionStyle}>
-        <div style={sectionLabel}>Address</div>
-        <div style={grid2}>
-          <div style={span2}><Input label="Address line 1" required value={form.AddLine1} onChange={set('AddLine1')} /></div>
-          <Input label="Address line 2" value={form.AddLine2} onChange={set('AddLine2')} />
-          <Input label="Postal / PIN code" value={form.Pin} onChange={set('Pin')} />
-          <Input label="City" required value={form.City} onChange={set('City')} />
-          <CountrySelect label="Country" required value={form.Country}
-            onChange={(country, currency) => setForm(f => ({ ...f, Country: country, Currency: currency }))} />
-          <Input label="Currency" required value={form.Currency} onChange={set('Currency')} hint="Auto-filled when country is selected" />
-        </div>
-      </div>
-
-      <div style={sectionStyle}>
-        <div style={sectionLabel}>Primary Contact</div>
-        <div style={grid2}>
-          <Input label="Contact name" value={form.pContactName} onChange={set('pContactName')} />
-          <Input label="Contact phone" value={form.pContactPhone} onChange={set('pContactPhone')} />
-          <div style={span2}><Input label="Contact email" type="email" value={form.pContactEmail} onChange={set('pContactEmail')} /></div>
-        </div>
-      </div>
-
-      <div style={sectionStyle}>
-        <div style={sectionLabel}>Subscription</div>
-        <div style={grid2}>
-          <Select label="Payment frequency" value={form.PayFreq ?? ''} onChange={set('PayFreq')} options={[['', 'Select frequency'], ['Monthly', 'Monthly'], ['Quarterly', 'Quarterly'], ['Half Yearly', 'Half-yearly'], ['Yearly', 'Yearly'], ['Custom', 'Custom']]} />
-          <Input label="Subscription duration (years)" type="number" value={form.NoOfSubsYears} onChange={set('NoOfSubsYears')} />
-          <Input label="Subscription amount" type="number" value={form.SubAmount} onChange={set('SubAmount')} />
-          <Select label="Subscription status" value={form.SubscStatus ?? 'Active'} onChange={set('SubscStatus')} options={['Active', 'Due soon', 'Expired', 'Cancelled'].map(v => [v, v] as [string, string])} />
-          <Input label="Subscription start" type="date" value={form.StartDateSubsc?.slice(0, 10)} onChange={v => setForm(f => withSubscDates(f, { StartDateSubsc: v }))} />
-          <Input label="Subscription end" type="date" value={form.EndDateSubsc?.slice(0, 10)} onChange={v => setForm(f => withSubscDates(f, { EndDateSubsc: v }))} />
-          <Input label="Renewal date" type="date" value={form.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} hint="Auto-filled as the day after the end date. Editable." />
-          {subscDateError(form) && <div role="alert" style={{ gridColumn: '1 / -1', color: '#b91c1c', fontSize: 13 }}>{subscDateError(form)}</div>}
-        </div>
-      </div>
-
-      <div style={sectionStyle}>
-        <div style={sectionLabel}>Status & Notes</div>
-        <div style={grid2}>
-          <Select label="Status" value={form.Status ?? 1} onChange={set('Status')} options={[[1, 'Active'], [0, 'Inactive'], [2, 'Archived']]} />
-          <Input label="Internal comments" value={form.Comments} onChange={set('Comments')} />
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', paddingTop: 4 }}>
+  return <div className="page-stack bm-root">
+    <PageHeader title="New Organization" subtitle="Create an organization with its address, primary contact and subscription details." />
+    <div className="bm-editor-card">
+      <div className="ms-editor-top"><div className="bm-actions"><button className="secondary-btn" onClick={onBack}>← Back to Organizations</button></div></div>
+      {error && <div role="alert" className="bm-message">{error}</div>}
+      <OrgFormSections form={form} setForm={setForm} set={set}
+        codeHint={`Auto-generated on save (e.g. CA${COUNTRIES.find(c => c.name === form.Country)?.code ?? 'QAT'}ORG00000001)`} />
+      <div className="bm-bottom-save">
         <button className="secondary-btn" onClick={onBack} disabled={saving}>Cancel</button>
         <button className="primary-btn" onClick={handleSave} disabled={saving || !isValid}>{saving ? 'Saving…' : 'Create Organization'}</button>
       </div>
     </div>
-  </section></div>
+  </div>
+}
+
+// Organization add/edit form body (shared by the New and Edit pages; presentation only)
+function OrgFormSections({ form, setForm, set, codeHint, showArchiveReason = false }: { form: Partial<Org>; setForm: React.Dispatch<React.SetStateAction<Partial<Org>>>; set: (k: keyof Org) => (v: string) => void; codeHint: string; showArchiveReason?: boolean }) {
+  return <div className="bm-form-grid">
+    <FormSection title="Basic Information" hint="Organization name, code and main contact channels." icon={<Building2 size={19} />} grid>
+      <Input label="Organization name" required value={form.Name} onChange={set('Name')} />
+      <Input label="Organization code" value={form.OrgCode} disabled hint={codeHint} />
+      <Input label="Phone" required value={form.Phone} onChange={set('Phone')} />
+      <Input label="Email" required type="email" value={form.Email} onChange={set('Email')} />
+      <Input label="Website" value={form.Website} onChange={set('Website')} />
+    </FormSection>
+
+    <FormSection title="Address" hint="Registered address; the country sets the default currency." icon={<MapPin size={19} />} grid>
+      <Input label="Address line 1" required value={form.AddLine1} onChange={set('AddLine1')} />
+      <Input label="Address line 2" value={form.AddLine2} onChange={set('AddLine2')} />
+      <Input label="Postal / PIN code" value={form.Pin} onChange={set('Pin')} />
+      <Input label="City" required value={form.City} onChange={set('City')} />
+      <CountrySelect label="Country" required value={form.Country}
+        onChange={(country, currency) => setForm(f => ({ ...f, Country: country, Currency: currency }))} />
+      <Input label="Currency" required value={form.Currency} onChange={set('Currency')} hint="Auto-filled when country is selected" />
+    </FormSection>
+
+    <FormSection title="Primary Contact" hint="Person to contact about this organization." icon={<UserRound size={19} />} grid>
+      <Input label="Contact name" value={form.pContactName} onChange={set('pContactName')} />
+      <Input label="Contact phone" value={form.pContactPhone} onChange={set('pContactPhone')} />
+      <Input label="Contact email" type="email" value={form.pContactEmail} onChange={set('pContactEmail')} />
+    </FormSection>
+
+    <FormSection title="Subscription" hint="Billing frequency, amount and subscription period." icon={<CalendarClock size={19} />} grid>
+      <Select label="Payment frequency" value={form.PayFreq ?? ''} onChange={set('PayFreq')} options={[['', 'Select frequency'], ['Monthly', 'Monthly'], ['Quarterly', 'Quarterly'], ['Half Yearly', 'Half-yearly'], ['Yearly', 'Yearly'], ['Custom', 'Custom']]} />
+      <Input label="Subscription duration (years)" type="number" value={form.NoOfSubsYears} onChange={set('NoOfSubsYears')} />
+      <Input label="Subscription amount" type="number" value={form.SubAmount} onChange={set('SubAmount')} />
+      <Select label="Subscription status" value={form.SubscStatus ?? 'Active'} onChange={set('SubscStatus')} options={['Active', 'Due soon', 'Expired', 'Cancelled'].map(v => [v, v] as [string, string])} />
+      <Input label="Subscription start" type="date" value={form.StartDateSubsc?.slice(0, 10)} onChange={v => setForm(f => withSubscDates(f, { StartDateSubsc: v }))} />
+      <Input label="Subscription end" type="date" value={form.EndDateSubsc?.slice(0, 10)} onChange={v => setForm(f => withSubscDates(f, { EndDateSubsc: v }))} />
+      <Input label="Renewal date" type="date" value={form.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} hint="Auto-filled as the day after the end date. Editable." />
+      {subscDateError(form) && <div role="alert" className="bm-message ms-span-all">{subscDateError(form)}</div>}
+    </FormSection>
+
+    <FormSection title="Status & Notes" hint="Record status and internal notes." icon={<FileText size={19} />} grid>
+      <Select label="Status" value={form.Status ?? 1} onChange={set('Status')} options={[[1, 'Active'], [0, 'Inactive'], [2, 'Archived']]} />
+      {showArchiveReason && <Input label="Reason for deactivation/archive" value={form.ArchiveReason} onChange={set('ArchiveReason')} />}
+      <Input label="Internal comments" value={form.Comments} onChange={set('Comments')} />
+    </FormSection>
+  </div>
 }
 
 /* ---------------- Edit Organization Page ---------------- */
@@ -387,80 +368,18 @@ export function OrganizationEditPage({ currentUser, org, onBack, onSaved }: { cu
     finally { setSaving(false) }
   }
 
-  const sectionStyle: React.CSSProperties = { background: '#f8fafc', borderRadius: 10, padding: 20, border: '1px solid #e5eaf1' }
-  const sectionLabel: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: '#64748b', letterSpacing: 1, marginBottom: 14, textTransform: 'uppercase' }
-  const grid2: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 14, alignItems: 'start' }
-  const span2: React.CSSProperties = { gridColumn: 'auto' }
-
-  return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
-      <button className="secondary-btn" onClick={onBack}>← Back to Organizations</button>
-    </div>
-    {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 16, padding: '10px 14px', background: '#fef2f2', borderRadius: 6, fontSize: 14 }}>{error}</div>}
-    <div style={{ display: 'grid', gap: 18, width: '100%' }}>
-
-      <div style={sectionStyle}>
-        <div style={sectionLabel}>Basic Information</div>
-        <div style={grid2}>
-          <div style={span2}><Input label="Organization name" required value={form.Name} onChange={set('Name')} /></div>
-          <Input label="Organization code" value={form.OrgCode} disabled hint="Auto-generated — not editable" />
-          <Input label="Phone" required value={form.Phone} onChange={set('Phone')} />
-          <div style={span2}><Input label="Email" required type="email" value={form.Email} onChange={set('Email')} /></div>
-          <Input label="Website" value={form.Website} onChange={set('Website')} />
-        </div>
-      </div>
-
-      <div style={sectionStyle}>
-        <div style={sectionLabel}>Address</div>
-        <div style={grid2}>
-          <div style={span2}><Input label="Address line 1" required value={form.AddLine1} onChange={set('AddLine1')} /></div>
-          <Input label="Address line 2" value={form.AddLine2} onChange={set('AddLine2')} />
-          <Input label="Postal / PIN code" value={form.Pin} onChange={set('Pin')} />
-          <Input label="City" required value={form.City} onChange={set('City')} />
-          <CountrySelect label="Country" required value={form.Country}
-            onChange={(country, currency) => setForm(f => ({ ...f, Country: country, Currency: currency }))} />
-          <Input label="Currency" required value={form.Currency} onChange={set('Currency')} hint="Auto-filled when country is selected" />
-        </div>
-      </div>
-
-      <div style={sectionStyle}>
-        <div style={sectionLabel}>Primary Contact</div>
-        <div style={grid2}>
-          <Input label="Contact name" value={form.pContactName} onChange={set('pContactName')} />
-          <Input label="Contact phone" value={form.pContactPhone} onChange={set('pContactPhone')} />
-          <div style={span2}><Input label="Contact email" type="email" value={form.pContactEmail} onChange={set('pContactEmail')} /></div>
-        </div>
-      </div>
-
-      <div style={sectionStyle}>
-        <div style={sectionLabel}>Subscription</div>
-        <div style={grid2}>
-          <Select label="Payment frequency" value={form.PayFreq ?? ''} onChange={set('PayFreq')} options={[['', 'Select frequency'], ['Monthly', 'Monthly'], ['Quarterly', 'Quarterly'], ['Half Yearly', 'Half-yearly'], ['Yearly', 'Yearly'], ['Custom', 'Custom']]} />
-          <Input label="Subscription duration (years)" type="number" value={form.NoOfSubsYears} onChange={set('NoOfSubsYears')} />
-          <Input label="Subscription amount" type="number" value={form.SubAmount} onChange={set('SubAmount')} />
-          <Select label="Subscription status" value={form.SubscStatus ?? 'Active'} onChange={set('SubscStatus')} options={['Active', 'Due soon', 'Expired', 'Cancelled'].map(v => [v, v] as [string, string])} />
-          <Input label="Subscription start" type="date" value={form.StartDateSubsc?.slice(0, 10)} onChange={v => setForm(f => withSubscDates(f, { StartDateSubsc: v }))} />
-          <Input label="Subscription end" type="date" value={form.EndDateSubsc?.slice(0, 10)} onChange={v => setForm(f => withSubscDates(f, { EndDateSubsc: v }))} />
-          <Input label="Renewal date" type="date" value={form.SubscRenewDate?.slice(0, 10)} onChange={set('SubscRenewDate')} hint="Auto-filled as the day after the end date. Editable." />
-          {subscDateError(form) && <div role="alert" style={{ gridColumn: '1 / -1', color: '#b91c1c', fontSize: 13 }}>{subscDateError(form)}</div>}
-        </div>
-      </div>
-
-      <div style={sectionStyle}>
-        <div style={sectionLabel}>Status & Notes</div>
-        <div style={grid2}>
-          <Select label="Status" value={form.Status ?? 1} onChange={set('Status')} options={[[1, 'Active'], [0, 'Inactive'], [2, 'Archived']]} />
-          <Input label="Reason for deactivation/archive" value={form.ArchiveReason} onChange={set('ArchiveReason')} />
-          <div style={span2}><Input label="Internal comments" value={form.Comments} onChange={set('Comments')} /></div>
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', paddingTop: 4 }}>
+  return <div className="page-stack bm-root">
+    <PageHeader title="Edit Organization" subtitle={`Update details, contacts and subscription for ${org.Name || 'this organization'}.`} />
+    <div className="bm-editor-card">
+      <div className="ms-editor-top"><div className="bm-actions"><button className="secondary-btn" onClick={onBack}>← Back to Organizations</button></div></div>
+      {error && <div role="alert" className="bm-message">{error}</div>}
+      <OrgFormSections form={form} setForm={setForm} set={set} codeHint="Auto-generated — not editable" showArchiveReason />
+      <div className="bm-bottom-save">
         <button className="secondary-btn" onClick={onBack} disabled={saving}>Cancel</button>
         <button className="primary-btn" onClick={handleSave} disabled={saving || !isValid}>{saving ? 'Saving…' : 'Save Changes'}</button>
       </div>
     </div>
-  </section></div>
+  </div>
 }
 
 /* ---------------- Roles ---------------- */
@@ -557,36 +476,38 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
     }
   }
   const protectsAdminIdentity = Boolean(edit?.is_system && edit.name === 'admin')
-  return <div className="page-stack"><section className="panel" style={{ padding: 24 }}>
-    {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
-    {roleNotice && <div role="status" style={{ color: '#047857', marginBottom: 12 }}>{roleNotice}</div>}
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+  return <div className="page-stack bm-root">
+    <PageHeader title="Manage Roles" subtitle="Manage roles, their permissions and the users assigned to them." />
+    <div className="panel">
+    {error && <div role="alert" className="bm-message">{error}</div>}
+    {roleNotice && <div role="status" className="bm-message ms-notice">{roleNotice}</div>}
+    <div className="flex flex-wrap items-center gap-3 p-4">
       <label className="search" style={{ flex: '1 1 260px' }}>
-        <input aria-label="Search roles" placeholder="Search role name or description…" value={search} onChange={e => setSearch(e.target.value)} style={{ fontSize: 14 }} />
+        <input aria-label="Search roles" placeholder="Search role name or description…" value={search} onChange={e => setSearch(e.target.value)} />
       </label>
-      <button className="secondary-btn" onClick={reload}>Refresh</button>
-      {isAdmin && <button className="primary-btn" onClick={openNew}><Plus size={15} /> New Role</button>}
+      <button className="secondary-btn" onClick={reload}><RefreshCw size={15} /> Refresh</button>
+      {isAdmin && <button className="primary-btn" onClick={openNew}><Plus size={17} /> New Role</button>}
     </div>
     <DataTable
       data={visible.map(role => ({ ...role, identifier: String(role.id), statusLabel: role.is_active ? 'Active' : 'Archived', typeLabel: role.is_system ? 'System' : 'Custom' }))}
       columns={[
-        {key:'name',label:'Role name'},
+        {key:'name',label:'Role name',render:(v,r)=><button className="bm-link" onClick={()=>void viewRole(r)}>{v}</button>},
         {key:'identifier',label:'Role identifier'},
         {key:'assigned_users',label:'Assigned users'},
         {key:'permission_count',label:'Permissions'},
         {key:'last_updated_at',label:'Last updated',render:v=>v?String(v).slice(0,10):'—'},
         {key:'last_updated_by',label:'Last updated by'},
         {key:'typeLabel',label:'Type'},
-        {key:'statusLabel',label:'Status'},
-        {key:'actions',label:'Actions',sortable:false,render:(_,r)=><div style={{whiteSpace:'nowrap'}}>
-          <button className="edit-btn" title="View" aria-label="View" onClick={()=>void viewRole(r)}><Eye size={14}/></button>
+        {key:'statusLabel',label:'Status',render:v=><span className={v === 'Active' ? undefined : 'ms-off'}><Status>{v}</Status></span>},
+        {key:'actions',label:'Actions',sortable:false,render:(_,r)=><div className="bm-row-actions">
+          <button title="View" aria-label="View" onClick={()=>void viewRole(r)}><Eye size={14}/></button>
           {isAdmin && <>
-            <button className="edit-btn" title="View assigned users" aria-label="View assigned users" onClick={()=>void viewAssignedUsers(r)}><Users size={14}/></button>
-            <button className="edit-btn" title="Edit" aria-label="Edit" onClick={()=>void openEdit(r)}><Pencil size={14}/></button>
+            <button title="View assigned users" aria-label="View assigned users" onClick={()=>void viewAssignedUsers(r)}><Users size={14}/></button>
+            <button title="Edit" aria-label="Edit" onClick={()=>void openEdit(r)}><Pencil size={14}/></button>
             {!r.is_system && <>
-              <button className="edit-btn" onClick={()=>void openEdit(r,true)}>Duplicate</button>
-              <button className="edit-btn" onClick={()=>master.save('roles',r.id,{is_active:r.is_active?0:1}).then(()=>{setRoleNotice(`Role ${r.is_active?'archived':'restored'} successfully.`);reload()}).catch(e=>setError(e.message))}>{r.is_active?'Archive':'Restore'}</button>
-              {Number(r.assigned_users??0)===0&&<button className="edit-btn" title="Delete permanently" aria-label="Delete permanently" style={{color:'#b91c1c'}} onClick={()=>confirmDelete('roles',r.id,r.name,setError,reload)}><Trash2 size={14}/></button>}
+              <button className="ms-text" onClick={()=>void openEdit(r,true)}>Duplicate</button>
+              <button className="ms-text" onClick={()=>master.save('roles',r.id,{is_active:r.is_active?0:1}).then(()=>{setRoleNotice(`Role ${r.is_active?'archived':'restored'} successfully.`);reload()}).catch(e=>setError(e.message))}>{r.is_active?'Archive':'Restore'}</button>
+              {Number(r.assigned_users??0)===0&&<button className="ms-danger" title="Delete permanently" aria-label="Delete permanently" onClick={()=>confirmDelete('roles',r.id,r.name,setError,reload)}><Trash2 size={14}/></button>}
             </>}
           </>}
         </div>}
@@ -596,9 +517,9 @@ export function RolesPage({ currentUser }: { currentUser: AuthUser | null }) {
       searchable={false}
       emptyMessage={loading?'Loading roles…':'No roles match your search.'}
     />
-  </section>
+  </div>
     {edit && <Modal title={edit.id ? 'Edit Role' : 'New Role'} onClose={() => setEdit(null)} saving={saving || permissionLoading} disabled={!edit.name?.trim() || selectedPermissions.length === 0} error={roleError} onSave={saveRole} wide>
-      <FormSection title="Role details" grid>
+      <FormSection title="Role details" hint="Name, description and status of the role." icon={<ShieldCheck size={19} />} grid>
         <Input label="Role name" required value={edit.name} onChange={setRoleField('name')} disabled={protectsAdminIdentity} hint="Lowercase letters and underscores" />
         <Input label="Description" value={edit.description} onChange={setRoleField('description')} />
         {edit.id && <Select label="Status" value={edit.is_active ?? 1} onChange={value => setEdit(current => ({ ...current, is_active: Number(value) }))} options={[[1, 'Active'], [0, 'Archived']]} disabled={protectsAdminIdentity} />}

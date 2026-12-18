@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { listResource, createResource, updateResource } from '../lib/api'
-import { Check, Pencil, Plus, X } from 'lucide-react'
+import { Check, Pencil, Plus, Wallet, X } from 'lucide-react'
 import { PageHeader, TableWrap, TableHead, Th, Field } from '../shared'
 
 type SourceRow = { id?: number; code: string; description: string; status: string; date: string }
@@ -21,9 +21,9 @@ function SourceSection({ title, prefix, onEdit, refreshKey }: { title: string; p
     setDescription('')
     setNewStatus('Active')
   }
-  return <section className="panel" style={{ padding: 24, marginBottom: 24 }}>
-    {apiMessage && <div role="alert" className="mb-3 text-sm text-amber-700">{apiMessage}</div>}
-    <h2 style={{ color: '#b91c1c', fontSize: 17, fontWeight: 600, margin: '0 0 28px' }}>{title}</h2>
+  return <section className="bm-section">
+    <header><span><Wallet size={18} /></span><div><h3>{title}</h3><p>{prefix === 'CR' ? 'Credit source codes and their status.' : 'Debit source codes and their status.'}</p></div></header>
+    {apiMessage && <div role="alert" className="bm-message" style={{ marginBottom: 12 }}>{apiMessage}</div>}
     <TableWrap>
       <TableHead><Th>Source Code</Th><Th>Description</Th><Th>Status</Th><Th>Date</Th><Th>Action</Th></TableHead>
       <tbody>
@@ -32,7 +32,7 @@ function SourceSection({ title, prefix, onEdit, refreshKey }: { title: string; p
           <td>{row.description}</td>
           <td><select className="inline-select" aria-label={`Status for ${row.code}`} value={row.status} onChange={event => updateStatus(row.code, event.target.value)}><option>Active</option><option>Inactive</option></select></td>
           <td style={{ whiteSpace: 'nowrap' }}>{row.date}</td>
-          <td><button className="edit-btn" title="Edit" aria-label="Edit" onClick={() => onEdit(row)}><Pencil size={14} /></button></td>
+          <td><div className="bm-row-actions"><button title="Edit" aria-label="Edit" onClick={() => onEdit(row)}><Pencil size={14} /></button></div></td>
         </tr>)}
         <tr>
           <td></td>
@@ -47,7 +47,7 @@ function SourceSection({ title, prefix, onEdit, refreshKey }: { title: string; p
 }
 
 export function SourcesPage({ onEdit, onAdd, refreshKey = 0 }: { onEdit: (r: any) => void; onAdd: () => void; refreshKey?: number }) {
-  return <div className="page-stack">
+  return <div className="page-stack bm-root">
     <div className="panel" style={{ padding: 24 }}>
       <div style={{ maxWidth: 250 }}><Field label="Organization" type="select" value="Axiom" /></div>
     </div>

@@ -24,12 +24,13 @@ export function InvestorsPage({query,setQuery,onCreate,onEdit}:{query:string;set
     return()=>{alive=false}
   },[])
 
-  return <div className="page-stack">
-    <PageHeader title="Investors & Owners" subtitle="Manage property owners, investors and their portfolio relationships." action={<button className="primary-btn" onClick={onCreate}><Plus size={17}/> Create new</button>}/>
+  return <div className="page-stack bm-root">
+    <PageHeader title="Investors & Owners" subtitle="Manage property owners, investors and their portfolio relationships."/>
     <div className="panel">
-      {error&&<div role="alert" className="m-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-      {loading?<div className="p-8 text-center text-slate-500">Loading investors…</div>:
-      <DataTable data={rows} columns={[{key:'id',label:'Investor',render:(val,row)=>(<><b className="link">{val}</b><small className="cell-sub">{row.name}</small></>)},{key:'type',label:'Type'},{key:'address1',label:'Address Line 1',render:(val)=>val||'—'},{key:'address2',label:'Address Line 2',render:(val)=>val||'—'},{key:'city',label:'City',render:(val)=>val||'—'},{key:'phone',label:'Phone',render:(val)=>val||'—'},{key:'buildings',label:'Buildings',render:(val)=>(<span className="pill">{val} {val === 1 ? 'property' : 'properties'}</span>)},{key:'status',label:'Status',render:(val)=>(<Status>{val}</Status>)},{key:'actions',label:'Actions',sortable:false,render:(_,row)=>(<RowActions onEdit={()=>onEdit(row.id)}/>)}]} pageSize={25} emptyMessage="No investors found" onRowClick={(row)=>onEdit(row.id)}/>}
+      {error&&<div role="alert" className="bm-message">{error}</div>}
+      <div className="flex flex-wrap items-center gap-3 p-4"><button className="primary-btn" onClick={onCreate}><Plus size={17}/> Create new</button></div>
+      {loading?<div className="bm-message">Loading investors…</div>:
+      <DataTable data={rows} columns={[{key:'id',label:'Investor',render:(val,row)=>(<><b className="bm-link">{val}</b><small className="cell-sub">{row.name}</small></>)},{key:'type',label:'Type'},{key:'address1',label:'Address Line 1',render:(val)=>val||'—'},{key:'address2',label:'Address Line 2',render:(val)=>val||'—'},{key:'city',label:'City',render:(val)=>val||'—'},{key:'phone',label:'Phone',render:(val)=>val||'—'},{key:'buildings',label:'Buildings',render:(val)=>(<span className="pill">{val} {val === 1 ? 'property' : 'properties'}</span>)},{key:'status',label:'Status',render:(val)=>(<Status>{val}</Status>)},{key:'actions',label:'Actions',sortable:false,render:(_,row)=>(<RowActions onEdit={()=>onEdit(row.id)}/>)}]} pageSize={25} emptyMessage="No investors found" onRowClick={(row)=>onEdit(row.id)}/>}
     </div>
   </div>
 }

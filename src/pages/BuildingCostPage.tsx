@@ -55,7 +55,7 @@ export function BuildingCostPage() {
       })
   }, [buildings, costs, category, buildingId, generated])
   const exportRows = () => csvDownload([['Name','Lease Amount','Rent Amount','Owner Name'], ...rows], 'building-total-cost.csv')
-  return <div className="page-stack">
+  return <div className="page-stack bm-root">
     <PageHeader title="Building Total Cost" subtitle="Generate cost summaries by category and building." />
     <div className="panel">
       <div className="report-filters">
@@ -65,7 +65,7 @@ export function BuildingCostPage() {
       </div>
       <div className="report-divider" />
       <div className="report-actions"><button className="secondary-btn" onClick={exportRows} disabled={!rows.length}><Download size={16} /> Export</button><button className="secondary-btn" onClick={() => void load()} disabled={loading}><RefreshCw size={16}/> Refresh</button></div>
-      {error && <div role="alert" className="error-message">{error}</div>}
+      {error && <div role="alert" className="bm-message">{error}</div>}
       {loading ? <p className="empty-row">Loading building and cost data…</p> : <TableWrap>
         <TableHead><Th>Name</Th><Th>Lease Amount</Th><Th>Rent Amount</Th><Th>Owner Name</Th></TableHead>
         <tbody>{!generated ? <tr><td colSpan={4} className="empty-row">Select filters and generate the report.</td></tr> : rows.length ? rows.map((r,i)=><tr key={`${r[0]}-${i}`}>{r.map((v,j)=><td key={j}>{j===0?<b>{v}</b>:v}</td>)}</tr>) : <tr><td colSpan={4} className="empty-row">No matching buildings found.</td></tr>}</tbody>

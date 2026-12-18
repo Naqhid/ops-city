@@ -1,0 +1,10 @@
+/* Small additions for pages aligned to the Buildings (bm-*) theme. */
+.bm-message.success{background:#effaf3;color:#15803d}
+.bm-message.info{background:#f3f7fd;color:#51617a}
+.bm-table-scroll td.num,.bm-table-scroll th.num{text-align:right}
+.bm-table-scroll td.empty{padding:28px 10px;text-align:center;color:#8995a8}
+.bm-section>form>header{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.bm-section>form>header>span{width:40px;height:40px;display:grid;place-items:center;background:#dbeafe;color:#2563eb;border-radius:12px}
+.bm-field textarea{width:100%;min-height:42px;border:1px solid #dfe6f0;border-radius:8px;background:#fff;padding:9px 12px;color:#334158;font-size:12px;resize:vertical;min-width:0}
+.bm-field textarea:focus{border-color:#2563eb;outline:3px solid #2563eb18}
+@media (max-width:900px){.bm-fields{grid-template-columns:1fr}}

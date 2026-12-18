@@ -1,0 +1,74 @@
+/* Buildings theme helpers for the Notifications page and Building Rents page */
+
+/* Solid buttons matching .primary-btn size/radius */
+.nr-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 16px;border-radius:8px;border:1px solid transparent;font-size:13px;font-weight:600;color:#fff;cursor:pointer;transition:all .18s;white-space:nowrap}
+.nr-btn:disabled{opacity:.5;cursor:not-allowed}
+.nr-btn.green{background:#059669;border-color:#059669}.nr-btn.green:hover:not(:disabled){background:#047857;border-color:#047857}
+.nr-btn.dark{background:#1e293b;border-color:#1e293b}.nr-btn.dark:hover:not(:disabled){background:#0f172a;border-color:#0f172a}
+.nr-btn.orange{background:#f97316;border-color:#f97316}.nr-btn.orange:hover:not(:disabled){background:#ea580c;border-color:#ea580c}
+.nr-btn.red{background:#e11d48;border-color:#e11d48}.nr-btn.red:hover:not(:disabled){background:#be123c;border-color:#be123c}
+.nr-btn.sm,.secondary-btn.nr-sm,.primary-btn.nr-sm{padding:5px 10px;font-size:12px}
+
+/* Small square icon buttons inside tables (+ / − / view) */
+.nr-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;border:0;color:#fff;cursor:pointer;transition:all .18s}
+.nr-icon-btn.green{background:#10b981}.nr-icon-btn.green:hover{background:#059669}
+.nr-icon-btn.red{background:#f43f5e}.nr-icon-btn.red:hover{background:#e11d48}
+.nr-icon-btn.ghost{background:transparent;color:#e11d48}.nr-icon-btn.ghost:hover{background:#fff1f2}
+
+/* Form controls used outside .bm-field (tables, search rows) */
+.nr-input{width:100%;min-width:0;height:38px;border:1px solid #dfe6f0;border-radius:8px;background:#fff;padding:0 10px;color:#1f2937;font-size:13px}
+textarea.nr-input{height:auto;padding:9px 12px}
+.nr-input:focus{border-color:#2563eb;outline:3px solid #2563eb18}
+.bm-field input:disabled,.bm-field select:disabled{background:#f8fafc;color:#94a3b8}
+.bm-field textarea{width:100%;border:1px solid #dfe6f0;border-radius:8px;background:#fff;padding:9px 12px;color:#1f2937;font-size:14px;min-width:0}
+
+/* Section card (bm-section) extras */
+.bm-section>header.nr-head{flex-wrap:wrap}
+.bm-section>header .nr-extra{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.nr-section-body{display:flex;flex-direction:column;gap:18px;min-width:0}
+.nr-subhead{margin:0;font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#64748b}
+
+/* Tables */
+.bm-table-scroll.nr-table table{min-width:760px}
+.bm-table-scroll.nr-table td{font-size:13px;color:#334155;vertical-align:middle}
+.bm-table-scroll.nr-table tbody tr:hover td{background:#f8fbff}
+.bm-table-scroll.nr-table tr.nr-total td{background:#f1f5f9;font-weight:700}
+
+/* Messages, empty states, footer */
+.nr-notice{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:12px 15px;border-radius:9px;background:#f1f6fd;border:1px solid #dbeafe;color:#1e40af;font-size:13px}
+.nr-notice.success{background:#f0fdf4;border-color:#bbf7d0;color:#15803d}
+.nr-notice button{border:0;background:transparent;color:inherit;cursor:pointer;display:inline-flex;padding:0}
+.nr-panel-msg{margin:0 16px 16px}
+.nr-empty{padding:40px 16px;text-align:center;color:#94a3b8;font-size:13px}
+.nr-muted{color:#64748b;font-size:13px}
+.nr-list-foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 16px;color:#64748b;font-size:13px;border-top:1px solid #edf1f6}
+.nr-footer{border-top:1px solid #e5eaf2;background:#fff;padding:18px 20px;text-align:center;font-size:12px;color:#94a3b8;border-radius:12px}
+.nr-summary{display:flex;flex-wrap:wrap;gap:10px}
+
+/* Modal */
+.nr-modal-backdrop{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;overflow-y:auto;background:rgba(15,23,42,.5);padding:16px}
+.nr-modal{width:100%;max-width:576px;margin:24px 0;background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(15,23,42,.25);overflow:hidden}
+.nr-modal>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid #e5eaf2}
+.nr-modal>header h3{margin:0;color:#1d4ed8;font-size:16px}
+.nr-modal>header button{border:0;background:transparent;color:#94a3b8;cursor:pointer;display:inline-flex}
+.nr-modal>header button:hover{color:#334155}
+.nr-modal-body{padding:20px}
+
+/* Notifications list */
+.nr-items{border-top:1px solid #edf1f6}
+.nr-item{display:flex;gap:14px;padding:16px;border-bottom:1px solid #edf1f6;background:#fff}
+.nr-item:last-child{border-bottom:0}
+.nr-item.unread{background:#fafcff}
+.nr-item-icon{flex:0 0 40px;width:40px;height:40px;display:grid;place-items:center;border-radius:12px;background:#dbeafe;color:#2563eb}
+.nr-item-icon.red{background:#fee2e2;color:#dc2626}
+.nr-item-icon.orange{background:#ffedd5;color:#ea580c}
+.nr-item-icon.amber{background:#fef3c7;color:#b45309}
+.nr-item-icon.violet{background:#ede9fe;color:#7c3aed}
+.nr-item-main{flex:1;min-width:0}
+.nr-item-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.nr-item-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:#1e293b;font-size:14px;font-weight:700}
+.nr-item-time{color:#94a3b8;font-size:12px;white-space:nowrap}
+.nr-item-text{margin:5px 0 8px;color:#64748b;font-size:13px;line-height:1.5}
+.nr-item-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;font-weight:600;margin-bottom:10px}
+.nr-item-actions{display:flex;gap:8px;flex-wrap:wrap}
+.nr-filter{height:42px;border:1px solid #dfe6f0;border-radius:8px;background:#fff;padding:0 12px;color:#334155;font-size:13px}

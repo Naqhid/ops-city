@@ -112,40 +112,37 @@ export function AvailablePage() {
     return rows.filter(row => [row.name, row.code, row.unitNumbers].some(value => value.toLowerCase().includes(term)))
   }, [rows, query])
 
-  return <div className="page-stack">
+  return <div className="page-stack bm-root">
     <PageHeader
       title="Available Buildings"
       subtitle="A live view of units available across the portfolio."
-      action={<div className="flex gap-2">
-        <button className="secondary-btn" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}>
-          <RefreshCw size={16} /> Refresh
-        </button>
-        <button className="secondary-btn" onClick={() => exportCsv(filteredRows)} disabled={loading || filteredRows.length === 0}>
-          <Download size={16} /> Export
-        </button>
-      </div>}
     />
     <div className="panel">
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-        <label className="text-sm">Search buildings
+      {error && <div role="alert" className="bm-message">
+        {error} <button className="bm-link" onClick={() => setRefreshKey(value => value + 1)}>Try again</button>
+      </div>}
+      <div className="flex flex-wrap items-center gap-3 p-4">
+        <label className="search" style={{ flex: '1 1 260px' }}>
           <input
-            className="ml-3 rounded border border-slate-200 px-3 py-2 text-sm"
+            aria-label="Search buildings"
             value={query}
             onChange={event => setQuery(event.target.value)}
             placeholder="Name, code or unit"
           />
         </label>
-        <span className="text-sm text-slate-500">{filteredRows.length} building(s)</span>
+        <span className="muted">{filteredRows.length} building(s)</span>
+        <button className="secondary-btn" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}>
+          <RefreshCw size={15} /> Refresh
+        </button>
+        <button className="secondary-btn" onClick={() => exportCsv(filteredRows)} disabled={loading || filteredRows.length === 0}>
+          <Download size={15} /> Export
+        </button>
       </div>
-      {error && <div role="alert" className="mx-4 mb-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-        <p>{error}</p>
-        <button className="mt-2 underline" onClick={() => setRefreshKey(value => value + 1)}>Try again</button>
-      </div>}
       <TableWrap>
         <TableHead>{['Name', 'Building Code', 'Total Floors', 'Total Units', 'Available Units', 'Unit Numbers'].map(header => <Th key={header}>{header}</Th>)}</TableHead>
         <tbody>
-          {loading ? <tr><td colSpan={6} className="p-8 text-center text-slate-500">Loading buildings from the server…</td></tr>
-            : filteredRows.length === 0 ? <tr><td colSpan={6} className="p-8 text-center text-slate-500">No buildings found.</td></tr>
+          {loading ? <tr><td colSpan={6} className="empty-state">Loading buildings from the server…</td></tr>
+            : filteredRows.length === 0 ? <tr><td colSpan={6} className="empty-state">No buildings found.</td></tr>
             : filteredRows.map(row => <tr key={row.id}>
               <td><b>{row.name}</b></td>
               <td>{row.code}</td>

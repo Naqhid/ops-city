@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { BarChart3, Download, Filter, Table2 } from "lucide-react";
 import { getResource } from "../api/client";
+import { PageHeader } from "../shared";
+import "../styles/reports.css";
 
 type Transaction = {
   id: string; source: string; description: string; postedBy: string;
@@ -64,31 +67,50 @@ export default function Financial() {
   const currency = filtered[0]?.currency ?? "QAR";
   const fmt = (n: number) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
   const select = (label: string, value: string, options: string[], change: (v: string) => void) => (
-    <label className="fin-filter" key={label}><span>{label}</span><select value={value} onChange={e => change(e.target.value)}>{options.map(o => <option key={o}>{o}</option>)}</select></label>
+    <label className="bm-field" key={label}><span>{label}</span><select value={value} onChange={e => change(e.target.value)}>{options.map(o => <option key={o}>{o}</option>)}</select></label>
   );
-  return <main className="financial-page">
-    <style>{`.financial-page{min-height:100%;padding:30px clamp(14px,2.2vw,34px) 38px;background:#f3f6fc;color:#172b4d;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}.fin-wrap{max-width:1600px;margin:auto}.fin-eyebrow{display:flex;align-items:center;gap:8px;color:#2864dc;font-size:10px;font-weight:850;letter-spacing:.18em;text-transform:uppercase}.fin-eyebrow:before{content:"";width:22px;height:2px;border-radius:4px;background:#3478f6}.fin-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin:10px 0 24px}.fin-title{margin:0;font-size:clamp(28px,2.5vw,36px);line-height:1.12;letter-spacing:-.045em;font-weight:850;color:#142b50}.fin-subtitle{margin:9px 0 0;color:#7a8aa6;font-size:13px}.fin-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;border:0;border-radius:11px;padding:12px 17px;background:linear-gradient(135deg,#3478f6,#215bd5);color:#fff;font-size:12px;font-weight:750;cursor:pointer;white-space:nowrap}.fin-card{background:#fff;border:1px solid #e3eaf5;border-radius:20px;box-shadow:0 8px 30px #1c3f7510;overflow:hidden}.fin-card-head{padding:22px 24px 19px;border-bottom:1px solid #edf1f7;display:flex;justify-content:space-between;align-items:center;gap:16px}.fin-card-head h2{font-size:15px;margin:0;font-weight:800;color:#1a3155}.fin-card-head p{font-size:11px;color:#8b9ab1;margin:5px 0 0}.fin-count{font-size:11px;color:#6c7e9a;background:#f4f7fc;border:1px solid #e9eef7;padding:7px 10px;border-radius:9px}.fin-filters{display:grid;grid-template-columns:repeat(5,minmax(125px,1fr));gap:14px;padding:20px 24px 18px;background:#fbfcff;border-bottom:1px solid #edf1f7}.fin-filter{display:flex;flex-direction:column;gap:8px;min-width:0}.fin-filter span{font-size:10px;color:#8090aa;font-weight:800;text-transform:uppercase}.fin-filter select{height:42px;border:1px solid #dfe7f2;border-radius:10px;background:#fff;color:#334969;padding:0 10px;font-size:12px}.fin-toolbar{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:18px 24px 13px}.fin-muted{font-size:11px;color:#7c8ca5}.fin-search{width:270px;max-width:100%;height:39px;box-sizing:border-box;border:1px solid #dfe7f2;border-radius:10px;padding:0 12px;background:#fbfcff;color:#263d5e;font-size:12px}.fin-tablewrap{overflow-x:auto;padding:0 24px}.fin-table{width:100%;border-collapse:separate;border-spacing:0;min-width:790px;text-align:left}.fin-table th{background:#f3f6fb;border-bottom:1px solid #e4eaf4;padding:13px;color:#60728f;font-size:10px;white-space:nowrap}.fin-table th button{border:0;background:none;color:inherit;cursor:pointer}.fin-table td{padding:15px 13px;border-bottom:1px solid #edf1f7;font-size:12px;color:#465b79}.fin-source{font-weight:800;color:#315fba!important}.fin-desc{font-weight:650;color:#253c5d!important}.fin-amount{font-weight:800;color:#243b5b!important;white-space:nowrap}.fin-pill{display:inline-flex;padding:5px 8px;border-radius:7px;font-size:10px;font-weight:850}.fin-credit{color:#16835e;background:#e9f8f1}.fin-debit{color:#cf4d58;background:#fff0f0}.fin-empty{padding:44px 20px!important;text-align:center!important;color:#8493aa!important}.fin-summary{display:flex;justify-content:space-between;gap:18px;padding:19px 24px 23px}.fin-summaryitems{display:flex;gap:26px}.fin-summaryitem span{display:block;font-size:10px;color:#8796ad;margin-bottom:6px}.fin-summaryitem strong{font-size:14px;color:#243b5b}.fin-summaryitem.credit strong{color:#16835e}.fin-summaryitem.debit strong{color:#d2525d}@media(max-width:900px){.fin-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:600px){.fin-heading,.fin-toolbar,.fin-summary{align-items:flex-start;flex-direction:column}.fin-filters{grid-template-columns:repeat(2,minmax(0,1fr));padding:16px}.fin-tablewrap{padding:0 12px}.fin-summaryitems{width:100%;justify-content:space-between;gap:10px}}`}</style>
-    <div className="fin-wrap">
-      <div className="fin-eyebrow">CityApp · Management</div>
-      <header className="fin-heading"><div><h1 className="fin-title">Financial</h1><p className="fin-subtitle">Track monthly receipts, payments and account balances.</p></div><button className="fin-btn" onClick={() => exportCsv(filtered)}>Export CSV</button></header>
-      <section className="fin-card">
-        <div className="fin-card-head"><div><h2>Financial transactions</h2><p>Review and export your organization's activity</p></div><span className="fin-count">{filtered.length} records</span></div>
-        <div className="fin-filters">
-          {select("Organization", organization, ["All organizations", ...Array.from(new Set(rows.map(r=>r.organization).filter((v):v is string=>!!v)))], setOrganization)}
-          {select("Financial year", year, ["All years", ...Array.from(new Set([String(new Date().getFullYear()), ...rows.map(r=>r.year||"")].filter(Boolean)))], setYear)}
-          {select("Month", month, ["All months","January","February","March","April","May","June","July","August","September","October","November","December"], setMonth)}
-          {select("Payment method", method, ["All methods", ...Array.from(new Set(rows.map(r=>r.method).filter((v):v is string=>!!v)))], setMethod)}
-          {select("Bank details", bank, ["All bank accounts", ...Array.from(new Set(rows.map(r=>r.bankDetails).filter(v=>v && v!=="—")))], setBank)}
-        </div>
-        <div className="fin-toolbar"><div className="fin-muted">Showing <strong>{filtered.length}</strong> transactions for {month} {year}</div><input className="fin-search" aria-label="Search transactions" placeholder="Search transactions..." value={search} onChange={e => setSearch(e.target.value)} /></div>
-        {error && <p role="alert" style={{padding:'0 24px',color:'#b42318'}}>{error}</p>}{loading && <p style={{padding:'0 24px'}}>Loading financial records…</p>}
-        <div className="fin-tablewrap"><table className="fin-table"><thead><tr>{([["source","Source"],["description","Description"],["postedBy","Post / Pay by"],["amount","Amount"]] as [keyof Transaction,string][]).map(([key,label])=><th key={key}><button onClick={()=>setSort(sort===key?"":key)}>{label} ↕</button></th>)}<th><button onClick={()=>setDirection(direction==="all"?"CR":direction==="CR"?"DB":"all")}>DB / CR ↕</button></th><th>Currency</th><th>Bank details</th></tr></thead><tbody>
-          {filtered.map(r=><tr key={r.id}><td className="fin-source">{r.source}</td><td className="fin-desc">{r.description}</td><td>{r.postedBy}</td><td className="fin-amount">{r.amount.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})} {r.currency}</td><td><span className={`fin-pill ${r.direction==="CR"?"fin-credit":"fin-debit"}`}>{r.direction}</span></td><td>{r.currency}</td><td>{r.bankDetails}</td></tr>)}
-          {!loading && !filtered.length && <tr><td className="fin-empty" colSpan={7}>{error ? "Could not load records." : "No transactions to display."}</td></tr>}
-          <tr><td colSpan={3} className="fin-desc">Net balance</td><td className="fin-amount">{(credit-debit).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})} {currency}</td><td>—</td><td>{currency}</td><td>—</td></tr>
-        </tbody></table></div>
-        <div className="fin-summary"><div className="fin-muted">Totals reflect the currently displayed records.</div><div className="fin-summaryitems"><div className="fin-summaryitem credit"><span>Total credit</span><strong>{fmt(credit)}</strong></div><div className="fin-summaryitem debit"><span>Total debit</span><strong>{fmt(debit)}</strong></div><div className="fin-summaryitem"><span>Net balance</span><strong>{fmt(credit-debit)}</strong></div></div></div>
-      </section>
-    </div>
-  </main>;
+  return <div className="page-stack bm-root">
+    <PageHeader title="Financial" subtitle="Track monthly receipts, payments and account balances." />
+
+    <section className="bm-section">
+      <header><span><Filter size={18} /></span><div><h3>Filters</h3><p>Review and export your organization's activity</p></div></header>
+      <div className="bm-fields rp-fields-5">
+        {select("Organization", organization, ["All organizations", ...Array.from(new Set(rows.map(r=>r.organization).filter((v):v is string=>!!v)))], setOrganization)}
+        {select("Financial year", year, ["All years", ...Array.from(new Set([String(new Date().getFullYear()), ...rows.map(r=>r.year||"")].filter(Boolean)))], setYear)}
+        {select("Month", month, ["All months","January","February","March","April","May","June","July","August","September","October","November","December"], setMonth)}
+        {select("Payment method", method, ["All methods", ...Array.from(new Set(rows.map(r=>r.method).filter((v):v is string=>!!v)))], setMethod)}
+        {select("Bank details", bank, ["All bank accounts", ...Array.from(new Set(rows.map(r=>r.bankDetails).filter(v=>v && v!=="—")))], setBank)}
+      </div>
+      <div className="rp-toolbar rp-actions">
+        <button className="secondary-btn" onClick={() => exportCsv(filtered)}><Download size={15} /> Export CSV</button>
+      </div>
+    </section>
+
+    <section className="bm-section">
+      <header><span><BarChart3 size={18} /></span><div><h3>Summary</h3><p>Totals reflect the currently displayed records.</p></div></header>
+      <div className="rp-stats">
+        <div className="rp-stat"><span>Records</span><b>{filtered.length}</b></div>
+        <div className="rp-stat"><span>Total credit</span><b>{fmt(credit)}</b></div>
+        <div className="rp-stat"><span>Total debit</span><b>{fmt(debit)}</b></div>
+        <div className="rp-stat"><span>Net balance</span><b>{fmt(credit-debit)}</b></div>
+      </div>
+    </section>
+
+    <section className="bm-section">
+      <header><span><Table2 size={18} /></span><div><h3>Financial transactions</h3><p>Showing <strong>{filtered.length}</strong> transactions for {month} {year}</p></div></header>
+      <div className="rp-toolbar">
+        <label className="search"><input aria-label="Search transactions" placeholder="Search transactions..." value={search} onChange={e => setSearch(e.target.value)} /></label>
+        <span className="tm-count">Records <b>{filtered.length}</b></span>
+      </div>
+      {error && <div role="alert" className="rp-error">{error}</div>}
+      {loading && <p className="rp-muted">Loading financial records…</p>}
+      <div className="bm-table-scroll">
+        <table className="rp-table rp-compact"><thead><tr>{([["source","Source"],["description","Description"],["postedBy","Post / Pay by"],["amount","Amount"]] as [keyof Transaction,string][]).map(([key,label])=><th key={key}><button onClick={()=>setSort(sort===key?"":key)}>{label} ↕</button></th>)}<th><button onClick={()=>setDirection(direction==="all"?"CR":direction==="CR"?"DB":"all")}>DB / CR ↕</button></th><th>Currency</th><th>Bank details</th></tr></thead><tbody>
+          {filtered.map(r=><tr key={r.id}><td><b>{r.source}</b></td><td>{r.description}</td><td>{r.postedBy}</td><td style={{textAlign:'right'}}><b>{r.amount.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})} {r.currency}</b></td><td><span className={`rp-pill ${r.direction==="CR"?"green":"red"}`}>{r.direction}</span></td><td>{r.currency}</td><td>{r.bankDetails}</td></tr>)}
+          {!loading && !filtered.length && <tr><td className="rp-empty" colSpan={7}>{error ? "Could not load records." : "No transactions to display."}</td></tr>}
+          <tr className="rp-total"><td colSpan={3}>Net balance</td><td style={{textAlign:'right'}}>{(credit-debit).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})} {currency}</td><td>—</td><td>{currency}</td><td>—</td></tr>
+        </tbody></table>
+      </div>
+    </section>
+  </div>;
 }

@@ -1,29 +1,38 @@
-import React, { useState, useMemo, useEffect } from 'react'
-import { createPortal } from 'react-dom'
+import React, { useState, useMemo, useEffect, useRef } from 'react'
+import { setTopbarSubtitle, clearTopbarSubtitle, useTopbarSubtitle } from './lib/topbarSubtitle'
 import { Search, ChevronUp, ChevronDown, ChevronsUpDown, Loader2 } from 'lucide-react'
 
-export function PageHeader({ title, subtitle, action, inTopbar }: { title:string; subtitle?:string; action?:React.ReactNode; inTopbar?:boolean }) {
-  const [slot, setSlot] = useState<HTMLElement | null>(null)
-  const [indent, setIndent] = useState(0)
-  useEffect(() => { if (inTopbar) setSlot(document.getElementById('topbar-subtitle')) }, [inTopbar])
-  // Start the subtitle exactly under the current-page breadcrumb (e.g. "Manage Buildings").
+// Every page shows its description in the top bar under the breadcrumb (Buildings theme). Pass inTopbar={false} to keep it in the page.
+export function PageHeader({ title, subtitle, action, inTopbar = true }: { title:string; subtitle?:string; action?:React.ReactNode; inTopbar?:boolean }) {
+  const owner = useMemo(() => Symbol(title), [])
   useEffect(() => {
-    const box = slot?.parentElement
-    if (!box) return
+    if (inTopbar && subtitle) setTopbarSubtitle(owner, subtitle); else clearTopbarSubtitle(owner)
+  }, [owner, inTopbar, subtitle])
+  useEffect(() => () => clearTopbarSubtitle(owner), [owner])
+  if (inTopbar) return action ? <div className="page-header">{action}</div> : null
+  return <div className="page-header"><div><h1 className="sr-only">{title}</h1>{subtitle&&<p className="page-subtitle">{subtitle}</p>}</div>{action}</div> }
+
+/** Rendered once in the top bar, under the breadcrumb. Starts exactly under the current-page crumb. */
+export function TopbarSubtitle() {
+  const text = useTopbarSubtitle()
+  const ref = useRef<HTMLParagraphElement>(null)
+  const [indent, setIndent] = useState(0)
+  useEffect(() => {
+    // Measure against the top-bar title area that holds both the breadcrumb and this subtitle.
+    const box = ref.current?.closest<HTMLElement>('.topbar-title')
+    const slot = ref.current?.parentElement
+    if (!box || !slot) return
     const measure = () => {
-      const current = box.querySelector<HTMLElement>('[aria-current="page"]')
-      setIndent(current ? Math.max(0, Math.round(current.getBoundingClientRect().left - box.getBoundingClientRect().left)) : 0)
+      const crumb = box.querySelector<HTMLElement>('[aria-current="page"]')
+      setIndent(crumb ? Math.max(0, Math.round(crumb.getBoundingClientRect().left - slot.getBoundingClientRect().left)) : 0)
     }
     measure()
     const resize = new ResizeObserver(measure); resize.observe(box)
     const mutation = new MutationObserver(measure); mutation.observe(box, { childList: true, subtree: true, characterData: true })
     return () => { resize.disconnect(); mutation.disconnect() }
-  }, [slot, subtitle])
-  if (inTopbar) {
-    const portal = slot && subtitle ? createPortal(<p className="topbar-subtitle" style={{ '--crumb-indent': `${indent}px` } as React.CSSProperties}>{subtitle}</p>, slot) : null
-    return <>{portal}{action && <div className="page-header">{action}</div>}</>
-  }
-  return <div className="page-header"><div><h1 className="sr-only">{title}</h1>{subtitle&&<p className="page-subtitle">{subtitle}</p>}</div>{action}</div> }
+  }, [text])
+  return text ? <p ref={ref} className="topbar-subtitle" style={{ '--crumb-indent': `${indent}px` } as React.CSSProperties}>{text}</p> : <span ref={ref} hidden />
+}
 export function Toolbar({ query, setQuery, count=25 }: { query:string; setQuery:(v:string)=>void; count?:number }) { return <div className="toolbar"><label>Show <select defaultValue={String(count)}><option>10</option><option>25</option><option>50</option><option>100</option></select> entries</label><div className="search"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search records..."/></div></div> }
 export function TableWrap({children}:{children:React.ReactNode}){return <div className="table-scroll"><table>{children}</table></div>}
 export function TableHead({children}:{children:React.ReactNode}){return <thead><tr>{children}</tr></thead>}

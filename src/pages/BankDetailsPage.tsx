@@ -1,7 +1,8 @@
 import React, { useMemo, useState, useEffect, useCallback } from "react";
 import { banksApi, Bank } from "../api/client";
 import { PageHeader, TableWrap, TableHead, Th, Pagination, PageLoader } from "../shared";
-import { Plus, Search, Pencil, Eye, Trash2, ArrowLeft, Save } from "lucide-react";
+import { Plus, Search, Pencil, Eye, Trash2, ArrowLeft, Save, Landmark } from "lucide-react";
+import "../styles/pages-theme.css";
 
 type BankForm = Omit<Bank, "id">;
 
@@ -172,8 +173,8 @@ export default function BankDetailsPage() {
     multiline?: boolean;
     type?: string;
   }) => (
-    <label className="field-wrap">
-      <span>{required && <em>*</em>}{label}</span>
+    <label className="bm-field">
+      <span>{required && <i>*</i>}{label}</span>
       {multiline ? (
         <textarea
           value={form[field]}
@@ -194,16 +195,16 @@ export default function BankDetailsPage() {
   );
 
   if (loading && mode === "list" && banks.length === 0) {
-    return <div className="page-stack"><PageLoader /></div>;
+    return <div className="page-stack bm-root"><PageLoader /></div>;
   }
 
   if (error) {
     return (
-      <div className="page-stack">
+      <div className="page-stack bm-root">
         <PageHeader title="Bank Details" subtitle="Maintain bank accounts and settlement information." />
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="bm-message">
           <strong>Error:</strong> {error}{" "}
-          <button type="button" className="ml-3 underline" onClick={refreshList}>Retry</button>
+          <button type="button" className="bm-link" onClick={refreshList}>Retry</button>
         </div>
       </div>
     );
@@ -236,34 +237,37 @@ export default function BankDetailsPage() {
   ] : [];
 
   return (
-    <div className="page-stack">
+    <div className="page-stack bm-root">
       <PageHeader
         title={titles[mode].title}
         subtitle={titles[mode].subtitle}
         action={mode === "list"
-          ? <button className="primary-btn" onClick={openCreate} disabled={loading}><Plus size={16}/> Create New</button>
+          ? undefined
           : <button className="secondary-btn" onClick={returnToList} disabled={loading}><ArrowLeft size={16}/> Back</button>}
       />
 
       {notice && (
-        <div role="status" className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div role="status" className="bm-message success flex items-center justify-between">
           {notice}
-          <button type="button" className="ml-4 text-lg leading-none" onClick={() => setNotice("")} aria-label="Dismiss">×</button>
+          <button type="button" className="bm-link" onClick={() => setNotice("")} aria-label="Dismiss">×</button>
         </div>
       )}
 
       {mode === "list" ? (
         <section className="panel">
-          <div className="panel-head" style={{ marginBottom: 14 }}>
+          <div className="panel-head" style={{ padding: '16px 16px 0' }}>
             <div><h2>Bank accounts</h2><p>Registered banks available for settlements and payments.</p></div>
-            <label className="search"><Search size={15}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search banks" disabled={loading}/></label>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 p-4">
+            <label className="search" style={{ flex: '1 1 260px' }}><Search size={15}/><input aria-label="Search banks" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search banks" disabled={loading}/></label>
+            <button className="primary-btn" onClick={openCreate} disabled={loading}><Plus size={17}/> Create New</button>
           </div>
           <TableWrap>
             <TableHead><Th>Item Code</Th><Th>Item Type</Th><Th>Description</Th><Th>Bank Name</Th><Th>Action</Th></TableHead>
             <tbody>
               {filteredBanks.map((bank) => (
                 <tr key={bank.id}>
-                  <td><b style={{ color: '#293b57' }}>{bank.itemCode}</b></td>
+                  <td><b>{bank.itemCode}</b></td>
                   <td>{bank.itemType}</td>
                   <td>{bank.description}</td>
                   <td>{bank.bankName}</td>
@@ -282,14 +286,15 @@ export default function BankDetailsPage() {
           <Pagination total={filteredBanks.length} />
         </section>
       ) : mode === "details" && selected ? (
-        <section className="panel">
-          <div className="panel-head" style={{ marginBottom: 18 }}>
-            <div><h2>{selected.itemCode}</h2><p>{selected.bankName} · {selected.accountName}</p></div>
-            <span className="badge blue">{selected.itemType || 'Bank'}</span>
-          </div>
-          <div className="form-grid three">
+        <section className="bm-section">
+          <header>
+            <span><Landmark size={18}/></span>
+            <div><h3>{selected.itemCode}</h3><p>{selected.bankName} · {selected.accountName}</p></div>
+            <span className="badge blue" style={{ marginLeft: 'auto' }}>{selected.itemType || 'Bank'}</span>
+          </header>
+          <div className="bm-fields">
             {detailFields.map(([label, value]) => (
-              <label className="field-wrap" key={label}><span>{label}</span><input readOnly value={value || ''}/></label>
+              <label className="bm-field" key={label}><span>{label}</span><input readOnly value={value || ''}/></label>
             ))}
           </div>
           <div className="inline-actions" style={{ justifyContent: 'flex-end', marginTop: 18 }}>
@@ -298,16 +303,17 @@ export default function BankDetailsPage() {
           </div>
         </section>
       ) : (
-        <section className="panel">
+        <section className="bm-section">
           <form onSubmit={saveForm}>
-            <div className="panel-head" style={{ marginBottom: 18 }}>
-              <div><h2>{mode === "edit" ? "Edit bank account" : "New bank account"}</h2><p>{mode === "edit" ? `Updating ${selected?.itemCode || 'bank'} details.` : "Fill in the bank and settlement information."}</p></div>
-            </div>
-            <div className="form-grid three">
+            <header>
+              <span><Landmark size={18}/></span>
+              <div><h3>{mode === "edit" ? "Edit bank account" : "New bank account"}</h3><p>{mode === "edit" ? `Updating ${selected?.itemCode || 'bank'} details.` : "Fill in the bank and settlement information."}</p></div>
+            </header>
+            <div className="bm-fields">
               <FormField label="Organization" field="organization" required />
               <FormField label="Account Number" field="accountNumber" required />
               <FormField label="Account Name" field="accountName" required />
-              <label className="field-wrap"><span><em>*</em>Account Type</span>
+              <label className="bm-field"><span><i>*</i>Account Type</span>
                 <select value={form.accountType} onChange={(event) => setField("accountType", event.target.value)} required disabled={loading}>
                   <option>Current Account</option><option>Savings Account</option><option>Cash</option><option>Other</option>
                 </select>
@@ -320,7 +326,7 @@ export default function BankDetailsPage() {
               <FormField label="IFSC Code" field="ifscCode" />
               <FormField label="MICR Code" field="micrCode" />
               <FormField label="Address" field="address" multiline />
-              <label className="field-wrap"><span>Country</span>
+              <label className="bm-field"><span>Country</span>
                 <select value={form.country} onChange={(event) => setField("country", event.target.value)} disabled={loading}>
                   <option>Qatar</option><option>India</option><option>United Arab Emirates</option><option>Saudi Arabia</option><option>United Kingdom</option><option>United States</option>
                 </select>

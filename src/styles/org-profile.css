@@ -1,0 +1,35 @@
+/* Organization profile page (Buildings theme additions). Scoped under .org-profile. */
+.org-profile .bm-profile-header h2{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.org-profile .org-code{background:#f1f5fb;border:1px solid #dce6f5;border-radius:6px;padding:2px 8px;font-size:11px;color:#546080;font-weight:600}
+.org-profile .bm-actions{flex-wrap:wrap}
+.org-profile .org-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:18px}
+.org-profile .org-summary>div{background:#f7f9fc;border:1px solid #e9eff7;border-radius:10px;padding:10px 14px}
+.org-profile .org-summary span{display:block;font-size:10px;color:#8995a8;font-weight:800;letter-spacing:.05em;text-transform:uppercase}
+.org-profile .org-summary b{display:block;font-size:15px;color:#1e3a5f;margin-top:3px}
+.org-profile .bm-tabs button{display:inline-flex;align-items:center;gap:6px}
+.org-profile .bm-section-bar{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin:-6px 0 14px}
+.org-profile .bm-table-scroll table{min-width:640px}
+.org-profile .bm-table-scroll td{padding:10px;color:#334158;font-size:12px;vertical-align:middle}
+.org-profile .bm-table-scroll td.strong{font-weight:700;color:#1e3a5f}
+.org-profile .org-inactive .status{background:#fff1f2;color:#c53045}
+.org-profile .org-inactive .status i{background:#ef4444}
+.org-profile .org-row-actions{display:flex;gap:6px;white-space:nowrap}
+.org-profile .org-row-actions .secondary-btn{min-height:31px;padding:0 10px;font-size:11px}
+.org-profile .org-row-actions .secondary-btn.danger{color:#d33e50;border-color:#f4c9ce;background:#fff7f7}
+.org-profile .org-upload{display:grid;grid-template-columns:1fr 1fr auto;gap:16px 20px;align-items:end;margin-bottom:18px}
+.org-profile .org-upload .bm-field input[type=file]{padding:9px 12px}
+.org-profile .bm-message{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.org-profile .bm-message.success{background:#effaf4;color:#159667}
+.org-profile .bm-message>button{background:none;border:0;color:inherit;cursor:pointer;display:grid;place-items:center}
+.org-profile .org-empty{justify-content:flex-start}
+.org-profile .org-activity{display:flex;flex-direction:column}
+.org-profile .org-activity>div{display:flex;gap:14px;padding:12px 0;border-bottom:1px solid #eef2f7;align-items:flex-start}
+.org-profile .org-activity>div>span{width:36px;height:36px;border-radius:10px;background:#dbeafe;display:grid;place-items:center;flex-shrink:0;font-size:14px}
+.org-profile .org-activity-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11px;color:#8995a8}
+.org-profile .org-activity-meta b{font-size:12px;color:#1e3a5f;text-transform:capitalize}
+.org-profile .org-activity details{margin-top:4px}
+.org-profile .org-activity summary{font-size:11px;color:#64748b;cursor:pointer}
+.org-profile .org-activity pre{margin:6px 0 0;font-size:10px;background:#f7f9fc;border-radius:6px;padding:8px;overflow:auto;max-height:120px;color:#334158}
+.perm-denied p{margin:0 0 8px;color:#536176;font-size:13px}
+.perm-denied p.muted{color:#8995a8;font-size:12px;margin-bottom:18px}
+@media(max-width:760px){.org-profile .org-upload{grid-template-columns:1fr}.org-profile .bm-fields{grid-template-columns:1fr}}

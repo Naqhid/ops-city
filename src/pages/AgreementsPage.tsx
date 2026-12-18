@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Download, FileText, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { PageHeader, TableWrap, TableHead, Th, Pagination } from '../shared'
 import { api } from '../lib/api'
+import '../styles/pages-theme.css'
 
 type AgreementTemplate = {
   AgreementID: number
@@ -59,17 +60,21 @@ export function AgreementsPage({ onDraft }: { onDraft: (name: string) => void })
     }
   }
 
-  return <div className="page-stack">
-    <PageHeader title="Contract Agreements" subtitle="Create, maintain and generate agreement templates."
-      action={<div className="flex gap-2"><button className="secondary-btn" onClick={exportCsv}><Download size={16}/> Export</button><button className="secondary-btn" onClick={() => void load()}><RefreshCw size={16}/> Refresh</button><button className="primary-btn" onClick={() => onDraft('Building Agreement')}><Plus size={16}/> New template</button></div>} />
+  return <div className="page-stack bm-root">
+    <PageHeader title="Contract Agreements" subtitle="Create, maintain and generate agreement templates." />
     <div className="panel">
-      <div className="p-4"><label className="relative block max-w-sm"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 opacity-60"/><input className="input pl-9" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search agreement templates" /></label></div>
-      {error && <div role="alert" className="m-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}<button className="ml-3 underline" onClick={() => void load()}>Retry</button></div>}
+      {error && <div role="alert" className="bm-message">{error} <button className="bm-link" onClick={() => void load()}>Retry</button></div>}
+      <div className="flex flex-wrap items-center gap-3 p-4">
+        <label className="search" style={{ flex: '1 1 260px' }}><Search size={15}/><input aria-label="Search agreement templates" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search agreement templates" /></label>
+        <button className="secondary-btn" onClick={() => void load()}><RefreshCw size={15}/> Refresh</button>
+        <button className="secondary-btn" onClick={exportCsv}><Download size={15}/> Export</button>
+        <button className="primary-btn" onClick={() => onDraft('Building Agreement')}><Plus size={17}/> New template</button>
+      </div>
       <TableWrap><TableHead><Th>Agreement type</Th><Th>Template status</Th><Th>Last updated</Th><Th>Actions</Th></TableHead><tbody>
-        {loading ? <tr><td colSpan={4} className="p-8 text-center">Loading templates…</td></tr> : filteredRows.length === 0 ? <tr><td colSpan={4} className="p-8 text-center">{error ? 'Templates could not be loaded.' : 'No templates found. Create a template to get started.'}</td></tr> : filteredRows.map(row => <tr key={row.AgreementID}>
+        {loading ? <tr><td colSpan={4} className="empty-state">Loading templates…</td></tr> : filteredRows.length === 0 ? <tr><td colSpan={4} className="empty-state">{error ? 'Templates could not be loaded.' : 'No templates found. Create a template to get started.'}</td></tr> : filteredRows.map(row => <tr key={row.AgreementID}>
           <td><div className="table-title"><span className="doc-icon"><FileText size={16}/></span><div><b>{row.TemplateName}</b><small>Saved agreement template</small></div></div></td>
           <td><span className="badge green">Saved</span></td><td>{row.UpdatedAt || row.CreatedAt ? new Date(row.UpdatedAt || row.CreatedAt || '').toLocaleDateString() : '—'}</td>
-          <td><div className="flex gap-2"><button className="template-btn" title="Edit template" aria-label="Edit template" onClick={() => onDraft(row.TemplateName)}><Pencil size={14}/></button><button className="template-btn text-red-600" title="Delete" aria-label="Delete" onClick={() => void deleteTemplate(row)}><Trash2 size={14}/></button></div></td>
+          <td><div className="bm-row-actions"><button title="Edit template" aria-label="Edit template" onClick={() => onDraft(row.TemplateName)}><Pencil size={14}/></button><button title="Delete" aria-label="Delete" onClick={() => void deleteTemplate(row)}><Trash2 size={14}/></button></div></td>
         </tr>)}
       </tbody></TableWrap><Pagination total={filteredRows.length}/>
     </div>
@@ -116,13 +121,15 @@ export function AgreementEditor({ name, onBack }: { name: string; onBack: () => 
     finally { setSaving(false) }
   }
 
-  return <div className="page-stack">
-    <div className="editor-top"><button className="back-btn" onClick={onBack}>← Back to agreements</button><div><span className="badge blue">{templateId ? 'Saved template' : 'New draft'}</span><b>{name}</b></div><button className="primary-btn" onClick={() => void save()} disabled={saving || loading}><span>✓</span> {saving ? 'Saving…' : 'Save template'}</button></div>
-    {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-    {message && <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">{message}</div>}
+  return <div className="page-stack bm-root">
+    <div className="bm-editor-card">
+    <div className="bm-tabbar"><div className="flex items-center gap-2 py-3"><span className="badge blue">{templateId ? 'Saved template' : 'New draft'}</span><b>{name}</b></div><div className="bm-actions"><button className="secondary-btn" onClick={onBack}>← Back to agreements</button><button className="primary-btn" onClick={() => void save()} disabled={saving || loading}><span>✓</span> {saving ? 'Saving…' : 'Save template'}</button></div></div>
+    {error && <div role="alert" className="bm-message">{error}</div>}
+    {message && <div role="status" className="bm-message success">{message}</div>}
     <div className="editor-layout"><section className="panel editor-panel"><div className="editor-title"><div><div className="eyebrow">TEMPLATE BUILDER</div><h2>{name}</h2></div><span className="badge blue">{loading ? 'Loading…' : templateId ? 'Connected to API' : 'Unsaved draft'}</span></div>
       <div className="editor-toolbar"><button type="button"><b>B</b></button><button type="button"><u>U</u></button><button type="button"><i>I</i></button><span/><button type="button">• List</button><button type="button">1. List</button><button type="button">≡ Align</button><button type="button">↗ Link</button><button type="button">▦ Table</button></div>
       <textarea className="agreement-editor" value={content} onChange={e => setContent(e.target.value)} disabled={loading}/><div className="editor-foot"><span>{message ? 'Saved to backend' : 'Save to persist changes'}</span><span>{content.length} characters</span></div>
     </section><aside className="panel tag-panel"><div className="tag-header"><div><h2>Agreement Tags</h2><p>Click a tag to insert it into the template.</p></div></div><div className="tag-list">{tags.map(tag => <button key={tag} type="button" onClick={() => setContent(c => `${c}${c.endsWith('\n') ? '' : ' '}${tag}`)}>{tag}<Plus size={13}/></button>)}</div><div className="tip"><div><b>Smart placeholders</b><p>These tags are replaced with the selected tenant, building owner, organization, and lease data when an agreement PDF is generated.</p></div></div></aside></div>
+    </div>
   </div>
 }

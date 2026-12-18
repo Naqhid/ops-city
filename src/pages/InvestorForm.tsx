@@ -39,7 +39,7 @@ export function InvestorForm({ value, onBack, onSave }: { value?: string; onBack
       setError(e instanceof Error ? e.message : 'Unable to save investor. Check the API and database fields.')
     } finally { setSaving(false) }
   }
-  return <div className="page-stack">
+  return <div className="page-stack bm-root">
     <PageHeader title={editing ? 'Edit Investor / Owner' : 'Create Investor / Owner'} subtitle={editing ? `Update ${value || 'investor'} details.` : 'Create a new property owner or investor.'} action={<button className="secondary-btn" onClick={onBack}><ArrowLeft size={16}/> Back</button>}/>
     <form className="form-stack form-shell" onSubmit={submit}>
       <section className="form-card">
@@ -56,7 +56,7 @@ export function InvestorForm({ value, onBack, onSave }: { value?: string; onBack
           <label className="field-wrap"><span>Properties</span><input type="number" min="0" value={form.buildings} onChange={e => set('buildings', Number(e.target.value) || 0)} disabled/></label>
         </div>
       </section>
-      {error && <p role="alert" className="error-text">{error}</p>}
+      {error && <div role="alert" className="bm-message">{error}</div>}
       <div className="inline-actions bottom-actions"><button type="button" className="secondary-btn" onClick={onBack} disabled={saving}>Cancel</button><button type="submit" className="primary-btn" disabled={saving}><Save size={16}/> {saving ? 'Saving…' : editing ? 'Save changes' : 'Create investor'}</button></div>
     </form>
   </div>

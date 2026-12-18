@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Bell, BellOff, Check, Clock, Mail, RefreshCw, X } from 'lucide-react'
+import { ArrowLeft, Bell, BellOff, Building2, CalendarDays, Check, Clock, FileText, IdCard, Lock, Mail, RefreshCw, Wallet, X } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { apiRequest } from '../lib/api'
+import { PageHeader } from '../shared'
+import '../styles/notifications-rents.css'
 
 type Reminder = {
   ReminderID: number
@@ -36,13 +39,13 @@ function typeColor(type: string): string {
 }
 
 function typeIcon(type: string): string {
-  if (type.includes('id_expiry')) return '🪪'
-  if (type.includes('lease_expiry') || type.includes('renewal')) return '📋'
-  if (type.includes('rent_due')) return '💰'
-  if (type.includes('closeout')) return '🔒'
-  if (type.includes('subscription')) return '🏢'
-  if (type.includes('notice')) return '📅'
-  return '🔔'
+  if (type.includes('id_expiry')) return 'ðŸªª'
+  if (type.includes('lease_expiry') || type.includes('renewal')) return 'ðŸ“‹'
+  if (type.includes('rent_due')) return 'ðŸ’°'
+  if (type.includes('closeout')) return 'ðŸ”’'
+  if (type.includes('subscription')) return 'ðŸ¢'
+  if (type.includes('notice')) return 'ðŸ“…'
+  return 'ðŸ””'
 }
 
 export function NotificationsPanel({ hasPermission, onViewRecord }: { hasPermission: (p: string) => boolean; onViewRecord?: (entityType: string, entityId: string) => void }) {
@@ -255,7 +258,7 @@ export function NotificationsPanel({ hasPermission, onViewRecord }: { hasPermiss
             {notice && <div role="status" style={{padding:'8px 16px',background:'#f0fdf4',color:'#15803d',fontSize:12}}>{notice}</div>}
             {loading && (
               <div style={{ padding: 32, textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>
-                Loading reminders…
+                Loading remindersâ€¦
               </div>
             )}
             {!loading && !canView && (
@@ -357,7 +360,7 @@ export function NotificationsPanel({ hasPermission, onViewRecord }: { hasPermiss
                 }}
               >
                 <RefreshCw size={12} style={{ animation: generating ? 'spin 1s linear infinite' : undefined }} />
-                {generating ? 'Scanning…' : 'Scan & refresh reminders'}
+                {generating ? 'Scanningâ€¦' : 'Scan & refresh reminders'}
               </button>
             </div>
           )}
@@ -455,59 +458,92 @@ export function NotificationsPage({
   )
 
   return (
-    <div style={{ maxWidth: 980, margin: '0 auto', padding: '20px 24px' }}>
-      <button onClick={onBack} style={{ border: 'none', background: 'none', color: '#2563eb', cursor: 'pointer', marginBottom: 14, padding: 0 }}>← Back to dashboard</button>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 18 }}>
-        <div>
-          <h1 style={{ margin: 0, color: '#1a3155', fontSize: 24 }}>Notifications & Reminders</h1>
-          <p style={{ margin: '5px 0 0', color: '#6b7280', fontSize: 13 }}>Track expiries, overdue rent, renewals and close-outs.</p>
+    <div className="page-stack bm-root">
+      <PageHeader title="Notifications & Reminders" subtitle="Track expiries, overdue rent, renewals and close-outs." />
+      <div className="panel">
+        <div className="flex flex-wrap items-center gap-3 p-4">
+          <button className="secondary-btn" onClick={onBack}><ArrowLeft size={15} /> Back to dashboard</button>
+          <select className="nr-filter" aria-label="Filter notifications" value={filter} onChange={e => setFilter(e.target.value as 'all' | 'unread' | 'snoozed')}>
+            {(['all', 'unread', 'snoozed'] as const).map(value => (
+              <option key={value} value={value}>{value === 'all' ? 'Active' : value[0].toUpperCase() + value.slice(1)}</option>
+            ))}
+          </select>
+          <span className="tm-count">Showing <b>{visible.length}</b></span>
+          {canManage && (
+            <button className="primary-btn" style={{ marginLeft: 'auto' }} onClick={() => void generate()} disabled={generating}>
+              <RefreshCw size={15} style={{ animation: generating ? 'spin 1s linear infinite' : undefined }} />
+              {generating ? 'Scanning…' : 'Scan reminders'}
+            </button>
+          )}
         </div>
-        {canManage && (
-          <button className="primary-btn" onClick={() => void generate()} disabled={generating}>
-            <RefreshCw size={15} style={{ animation: generating ? 'spin 1s linear infinite' : undefined }} />
-            {generating ? 'Scanning…' : 'Scan reminders'}
-          </button>
-        )}
-      </div>
 
-      {error && <div role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', borderRadius: 10, padding: 12, marginBottom: 14 }}>{error}</div>}
-      {notice && <div role="status" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#15803d', borderRadius: 10, padding: 12, marginBottom: 14 }}>{notice}</div>}
+        {error && <div role="alert" className="bm-message nr-panel-msg">{error}</div>}
+        {notice && <div role="status" className="nr-notice success nr-panel-msg">{notice}</div>}
 
-      <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
-        {(['all', 'unread', 'snoozed'] as const).map(value => (
-          <button key={value} onClick={() => setFilter(value)} style={{ border: 'none', borderRadius: 8, padding: '7px 12px', cursor: 'pointer', background: filter === value ? '#eff6ff' : '#fff', color: filter === value ? '#2563eb' : '#6b7280', fontWeight: 700, fontSize: 12 }}>
-            {value === 'all' ? 'Active' : value[0].toUpperCase() + value.slice(1)}
-          </button>
-        ))}
-      </div>
-
-      <div style={{ background: '#fff', border: '1px solid #e3eaf5', borderRadius: 14, overflow: 'hidden' }}>
-        {loading ? (
-          <div style={{ padding: 48, textAlign: 'center', color: '#9ca3af' }}>Loading reminders…</div>
-        ) : visible.length === 0 ? (
-          <div style={{ padding: 48, textAlign: 'center', color: '#9ca3af' }}>No notifications found.</div>
-        ) : visible.map(reminder => (
-          <article key={reminder.ReminderID} style={{ display: 'flex', gap: 12, padding: '16px 18px', borderBottom: '1px solid #f1f5f9', background: reminder.Status === 'Unread' ? '#fafcff' : '#fff' }}>
-            <span style={{ fontSize: 22 }}>{typeIcon(reminder.ReminderType)}</span>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                <strong style={{ color: '#1e3a5f', fontSize: 13 }}>{reminder.Title}</strong>
-                <span style={{ color: '#9ca3af', fontSize: 11, whiteSpace: 'nowrap' }}>{relativeTime(reminder.CreatedAt)}</span>
-              </div>
-              <p style={{ margin: '5px 0 8px', color: '#64748b', fontSize: 12, lineHeight: 1.5 }}>{reminder.Message}</p>
-              {reminder.DueAt && <div style={{ color: typeColor(reminder.ReminderType), fontSize: 11, marginBottom: 8 }}>Due {String(reminder.DueAt).slice(0, 10)}</div>}
-              {canManage && (
-                <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
-                  {reminder.Status === 'Unread' && <button className="secondary-btn" onClick={() => void action(reminder, 'read')}><Check size={13}/> Mark read</button>}
-                  <button className="secondary-btn" onClick={() => void emailReminder(reminder)}><Mail size={13}/> Email</button>
-                  <button className="secondary-btn" onClick={() => void snooze(reminder)}><Clock size={13}/> Snooze</button>
-                  <button className="secondary-btn" onClick={() => void dismiss(reminder)}><X size={13}/> Dismiss</button>
+        <div className="nr-items">
+          {loading ? (
+            <div className="nr-empty">Loading reminders…</div>
+          ) : visible.length === 0 ? (
+            <div className="nr-empty">No notifications found.</div>
+          ) : visible.map(reminder => {
+            const PageIcon = pageTypeIcon(reminder.ReminderType)
+            return (
+              <article key={reminder.ReminderID} className={`nr-item${reminder.Status === 'Unread' ? ' unread' : ''}`}>
+                <span className={`nr-item-icon ${pageTypeTone(reminder.ReminderType)}`}><PageIcon size={18} /></span>
+                <div className="nr-item-main">
+                  <div className="nr-item-top">
+                    <div className="nr-item-title">
+                      <span>{reminder.Title}</span>
+                      <span className={`badge ${statusBadge(reminder.Status)}`}>{reminder.Status}</span>
+                    </div>
+                    <span className="nr-item-time">{relativeTime(reminder.CreatedAt)}</span>
+                  </div>
+                  <p className="nr-item-text">{reminder.Message}</p>
+                  {(reminder.DueAt || (reminder.Status === 'Snoozed' && reminder.SnoozedUntil)) && (
+                    <div className="nr-item-meta">
+                      {reminder.DueAt && <span style={{ color: typeColor(reminder.ReminderType), display: 'inline-flex', alignItems: 'center', gap: 4 }}><Clock size={12} /> Due {String(reminder.DueAt).slice(0, 10)}</span>}
+                      {reminder.Status === 'Snoozed' && reminder.SnoozedUntil && <span style={{ color: '#7c3aed' }}>Snoozed until {String(reminder.SnoozedUntil).slice(0, 10)}</span>}
+                    </div>
+                  )}
+                  {canManage && (
+                    <div className="nr-item-actions">
+                      {reminder.Status === 'Unread' && <button className="secondary-btn nr-sm" onClick={() => void action(reminder, 'read')}><Check size={13} /> Mark read</button>}
+                      <button className="secondary-btn nr-sm" onClick={() => void emailReminder(reminder)}><Mail size={13} /> Email</button>
+                      <button className="secondary-btn nr-sm" onClick={() => void snooze(reminder)}><Clock size={13} /> Snooze</button>
+                      <button className="secondary-btn nr-sm" onClick={() => void dismiss(reminder)}><X size={13} /> Dismiss</button>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          </article>
-        ))}
+              </article>
+            )
+          })}
+        </div>
       </div>
     </div>
   )
+}
+
+// Full-page helpers (used only by NotificationsPage)
+function pageTypeIcon(type: string): LucideIcon {
+  if (type.includes('id_expiry')) return IdCard
+  if (type.includes('lease_expiry') || type.includes('renewal')) return FileText
+  if (type.includes('rent_due')) return Wallet
+  if (type.includes('closeout')) return Lock
+  if (type.includes('subscription')) return Building2
+  if (type.includes('notice')) return CalendarDays
+  return Bell
+}
+
+function pageTypeTone(type: string): string {
+  if (type.includes('expiry') || type.includes('id')) return 'red'
+  if (type.includes('due') || type.includes('overdue')) return 'orange'
+  if (type.includes('renewal') || type.includes('notice')) return 'amber'
+  if (type.includes('closeout') || type.includes('close')) return 'violet'
+  return ''
+}
+
+function statusBadge(status: Reminder['Status']): string {
+  if (status === 'Unread') return 'blue'
+  if (status === 'Snoozed') return 'amber'
+  return 'green'
 }

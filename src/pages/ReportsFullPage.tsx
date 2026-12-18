@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Download, RefreshCw, Search } from 'lucide-react'
+﻿import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { BarChart3, Download, Filter, RefreshCw, Table2 } from 'lucide-react'
 import { apiRequest } from '../lib/api'
 import { AuthUser } from './MasterSetupPages'
+import { PageHeader } from '../shared'
+import '../styles/reports.css'
 
 type ReportType =
   | 'available-units'
@@ -125,6 +127,15 @@ function exportExcel(rows: any[], def: ReportDef) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
 
+const CATEGORY_BADGE: Record<string, string> = { Financial: 'blue', Property: 'violet', Tenant: 'green', Operations: 'amber' }
+
+function statusTone(v: any): string {
+  if (v === 'Paid' || v === 'Active') return 'green'
+  if (v === 'Pending') return 'amber'
+  if (v === 'Partially Paid') return 'blue'
+  return ''
+}
+
 export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser | null }) {
   const [activeReport, setActiveReport] = useState<ReportType>('tenant-rent')
   const [category, setCategory] = useState('All')
@@ -188,151 +199,84 @@ export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser
     })
   }, [filtered, sort])
 
-  const catColor: Record<string, string> = {
-    Financial: '#3b82f6', Property: '#8b5cf6', Tenant: '#10b981', Operations: '#f59e0b',
-  }
+  const sortKeyFor = (col: string) => Object.keys(def.keyMap).find(k => def.keyMap[k] === col) || col
 
   return (
-    <div style={{ padding: '20px 24px', maxWidth: 1300, margin: '0 auto', fontFamily: 'Inter,ui-sans-serif,system-ui,sans-serif' }}>
-      {/* Header */}
-      <div style={{ marginBottom: 20 }}>
-        <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.15em', color: '#3b82f6', textTransform: 'uppercase', marginBottom: 4 }}>CityApp · Reports</div>
-        <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800, color: '#1a3155', letterSpacing: '-.03em' }}>Reports & Exports</h1>
-        <p style={{ margin: '5px 0 0', fontSize: 13, color: '#6b7280' }}>Live data from your database — filter, view, and export.</p>
-      </div>
+    <div className="page-stack bm-root">
+      <PageHeader title="Reports & Exports" subtitle="Live data from your database — filter, view, and export." />
 
-      <div style={{ display: 'grid', gridTemplateColumns: '240px 1fr', gap: 20, alignItems: 'start' }}>
-
-        {/* Sidebar */}
-        <div style={{ background: '#fff', border: '1px solid #e3eaf5', borderRadius: 14, overflow: 'hidden' }}>
-          <div style={{ padding: '12px 14px 8px', borderBottom: '1px solid #f0f4fa' }}>
-            <div style={{ position: 'relative' }}>
-              <Search size={13} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: '#9ca3af' }} />
-              <input
-                style={{ width: '100%', boxSizing: 'border-box', paddingLeft: 28, paddingRight: 10, height: 34, border: '1px solid #e5e7eb', borderRadius: 8, fontSize: 12, background: '#f9fafb', outline: 'none' }}
-                placeholder="Search reports…"
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-              />
-            </div>
-          </div>
-          <div style={{ padding: '8px 10px', display: 'flex', flexWrap: 'wrap', gap: 4, borderBottom: '1px solid #f0f4fa' }}>
+      <div className="rp-layout">
+        {/* Report list */}
+        <section className="bm-section">
+          <header><span><BarChart3 size={18} /></span><div><h3>Reports</h3><p>Choose a report to view.</p></div></header>
+          <label className="bm-field"><span>Search</span>
+            <input placeholder="Search reports…" value={query} onChange={e => setQuery(e.target.value)} />
+          </label>
+          <div className="bm-tabs rp-cats">
             {CATEGORIES.map(c => (
-              <button
-                key={c}
-                onClick={() => setCategory(c)}
-                style={{ border: 'none', borderRadius: 7, padding: '4px 10px', fontSize: 11, fontWeight: 700, cursor: 'pointer', background: category === c ? '#eff6ff' : 'transparent', color: category === c ? '#2563eb' : '#6b7280' }}
-              >
-                {c}
-              </button>
+              <button key={c} className={category === c ? 'active' : ''} onClick={() => setCategory(c)}>{c}</button>
             ))}
           </div>
-          <nav style={{ padding: 8 }}>
+          <nav className="rp-report-list">
             {visibleReports.map(r => (
-              <button
-                key={r.id}
-                onClick={() => { setActiveReport(r.id); setQuery('') }}
-                style={{
-                  display: 'flex', flexDirection: 'column', alignItems: 'flex-start', width: '100%', padding: '10px 12px', borderRadius: 10,
-                  border: 'none', marginBottom: 2, cursor: 'pointer', textAlign: 'left',
-                  background: activeReport === r.id ? '#eff6ff' : 'transparent',
-                }}
-              >
-                <span style={{ fontSize: 12, fontWeight: 700, color: activeReport === r.id ? '#2563eb' : '#1e3a5f' }}>{r.name}</span>
-                <span style={{ fontSize: 10, color: activeReport === r.id ? '#93c5fd' : '#9ca3af', marginTop: 2 }}>
-                  <span style={{ display: 'inline-block', background: `${catColor[r.category]}18`, color: catColor[r.category], padding: '1px 6px', borderRadius: 4, fontWeight: 700 }}>{r.category}</span>
-                </span>
+              <button key={r.id} className={activeReport === r.id ? 'active' : ''} onClick={() => { setActiveReport(r.id); setQuery('') }}>
+                <span>{r.name}</span>
+                <span className={`rp-pill ${CATEGORY_BADGE[r.category] ?? ''}`}>{r.category}</span>
               </button>
             ))}
           </nav>
-        </div>
+        </section>
 
-        {/* Main panel */}
-        <div>
-          <div style={{ background: '#fff', border: '1px solid #e3eaf5', borderRadius: 14, overflow: 'hidden' }}>
-            {/* Panel header */}
-            <div style={{ padding: '16px 20px 12px', borderBottom: '1px solid #f0f4fa', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#1a3155' }}>{def.name}</h2>
-                <p style={{ margin: '4px 0 0', fontSize: 12, color: '#6b7280' }}>{def.description}</p>
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                {canSwitchOrganization && <select aria-label="Organization scope" value={organizationId} onChange={e=>setOrganizationId(e.target.value)} style={{border:'1px solid #e5e7eb',borderRadius:7,padding:'5px 8px',fontSize:11,background:'#fff'}}><option value="">All organizations</option>{organizations.map(org=><option key={org.OrganizationID} value={org.OrganizationID}>{org.Name}</option>)}</select>}
-                {['available-units','occupancy','tenant-rent','owner-rent','expenses'].includes(activeReport) && <select aria-label="Building filter" value={buildingId} onChange={e=>setBuildingId(e.target.value)} style={{border:'1px solid #e5e7eb',borderRadius:7,padding:'5px 8px',fontSize:11,background:'#fff'}}><option value="">All buildings</option>{[...new Map(rows.filter(row=>row.BuildingID&&row.BuildingName).map(row=>[String(row.BuildingID),String(row.BuildingName)])).entries()].map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
-                {/* Date range filters */}
-                <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11 }}>
-                  <span style={{ color: '#6b7280' }}>From</span>
-                  <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} style={{ border: '1px solid #e5e7eb', borderRadius: 7, padding: '5px 8px', fontSize: 11, background: '#fff' }} />
-                </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11 }}>
-                  <span style={{ color: '#6b7280' }}>To</span>
-                  <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} style={{ border: '1px solid #e5e7eb', borderRadius: 7, padding: '5px 8px', fontSize: 11, background: '#fff' }} />
-                </label>
-                <button
-                  onClick={() => void load()}
-                  style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '7px 12px', border: '1px solid #e5e7eb', borderRadius: 9, background: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer', color: '#374151' }}
-                >
-                  <RefreshCw size={12} /> Refresh
-                </button>
-                <button
-                  onClick={() => exportCsv(sortedFiltered, def)}
-                  disabled={!filtered.length}
-                  style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '7px 14px', border: 'none', borderRadius: 9, background: filtered.length ? '#3b82f6' : '#e5e7eb', color: filtered.length ? '#fff' : '#9ca3af', fontSize: 11, fontWeight: 700, cursor: filtered.length ? 'pointer' : 'default' }}
-                >
-                  <Download size={12} /> Export CSV
-                </button>
-                <button onClick={() => exportExcel(sortedFiltered,def)} disabled={!sortedFiltered.length} style={{display:'flex',alignItems:'center',gap:5,padding:'7px 12px',border:'1px solid #dbe3ef',borderRadius:9,background:'#fff',fontSize:11,fontWeight:700,cursor:sortedFiltered.length?'pointer':'default',color:sortedFiltered.length?'#374151':'#9ca3af'}}>Export Excel</button>
-                <button
-                  onClick={() => window.print()}
-                  disabled={!filtered.length}
-                  style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '7px 14px', border: '1px solid #dbe3ef', borderRadius: 9, background: '#fff', color: filtered.length ? '#374151' : '#9ca3af', fontSize: 11, fontWeight: 700, cursor: filtered.length ? 'pointer' : 'default' }}
-                >
-                  Print / PDF
-                </button>
-              </div>
+        <div className="page-stack rp-main">
+          {/* Filters */}
+          <section className="bm-section">
+            <header><span><Filter size={18} /></span><div><h3>{def.name}</h3><p>{def.description}</p></div></header>
+            <div className="bm-fields">
+              {canSwitchOrganization && <label className="bm-field"><span>Organization</span><select aria-label="Organization scope" value={organizationId} onChange={e=>setOrganizationId(e.target.value)}><option value="">All organizations</option>{organizations.map(org=><option key={org.OrganizationID} value={org.OrganizationID}>{org.Name}</option>)}</select></label>}
+              {['available-units','occupancy','tenant-rent','owner-rent','expenses'].includes(activeReport) && <label className="bm-field"><span>Building</span><select aria-label="Building filter" value={buildingId} onChange={e=>setBuildingId(e.target.value)}><option value="">All buildings</option>{[...new Map(rows.filter(row=>row.BuildingID&&row.BuildingName).map(row=>[String(row.BuildingID),String(row.BuildingName)])).entries()].map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>}
+              <label className="bm-field"><span>From</span><input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} /></label>
+              <label className="bm-field"><span>To</span><input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} /></label>
             </div>
+            <div className="rp-toolbar rp-actions">
+              <button className="secondary-btn" onClick={() => void load()}><RefreshCw size={15} /> Refresh</button>
+              <button className="secondary-btn" onClick={() => exportCsv(sortedFiltered, def)} disabled={!filtered.length}><Download size={15} /> Export CSV</button>
+              <button className="secondary-btn" onClick={() => exportExcel(sortedFiltered,def)} disabled={!sortedFiltered.length}><Download size={15} /> Export Excel</button>
+              <button className="secondary-btn" onClick={() => window.print()} disabled={!filtered.length}>Print / PDF</button>
+            </div>
+          </section>
 
-            {/* Search bar + count */}
-            <div style={{ padding: '10px 20px', borderBottom: '1px solid #f0f4fa', display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{ position: 'relative', flex: 1, maxWidth: 320 }}>
-                <Search size={13} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#9ca3af' }} />
-                <input
-                  style={{ width: '100%', boxSizing: 'border-box', paddingLeft: 30, height: 34, border: '1px solid #e5e7eb', borderRadius: 9, fontSize: 12, background: '#f9fafb', outline: 'none' }}
-                  placeholder="Filter results…"
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                />
-              </div>
-              <span style={{ fontSize: 12, color: '#9ca3af' }}>
-                {loading ? 'Loading…' : `${filtered.length.toLocaleString()} row${filtered.length !== 1 ? 's' : ''}`}
-              </span>
+          {/* Results */}
+          <section className="bm-section">
+            <header><span><Table2 size={18} /></span><div><h3>Results</h3><p>Click a column heading to sort.</p></div></header>
+            <div className="rp-toolbar">
+              <label className="search"><input aria-label="Filter results" placeholder="Filter results…" value={query} onChange={e => setQuery(e.target.value)} /></label>
+              <span className="tm-count">{loading ? 'Loading…' : <>Rows <b>{filtered.length.toLocaleString()}</b></>}</span>
             </div>
 
             {error && (
-              <div style={{ padding: '12px 20px', background: '#fef2f2', color: '#dc2626', fontSize: 13, borderBottom: '1px solid #fecaca' }}>
+              <div className="rp-error">
                 {error}
-                <button onClick={() => void load()} style={{ marginLeft: 10, fontWeight: 700, textDecoration: 'underline', background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}>Retry</button>
+                <button onClick={() => void load()}>Retry</button>
               </div>
             )}
 
-            {/* Table */}
-            <div style={{ overflowX: 'auto', maxHeight: 540 }}>
-              {loading ? (
-                <div style={{ padding: 48, textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>Loading report data…</div>
-              ) : filtered.length === 0 ? (
-                <div style={{ padding: 48, textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>No data found for the selected filters.</div>
-              ) : (
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                  <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
-                    <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e5e7eb' }}>
+            {loading ? (
+              <div className="rp-empty">Loading report data…</div>
+            ) : filtered.length === 0 ? (
+              <div className="rp-empty">No data found for the selected filters.</div>
+            ) : (
+              <div className="bm-table-scroll rp-scroll">
+                <table className="rp-table">
+                  <thead>
+                    <tr>
                       {def.columns.map(col => (
-                        <th key={col} onClick={()=>{const key=Object.keys(def.keyMap).find(k=>def.keyMap[k]===col)||col;setSort(prev=>({key,direction:prev.key===key&&prev.direction==='asc'?'desc':'asc'}))}} style={{ padding: '10px 12px', textAlign: 'left', fontSize: 10, fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '.06em', whiteSpace: 'nowrap',cursor:'pointer' }}>{col}{sort.key===(Object.keys(def.keyMap).find(k=>def.keyMap[k]===col)||col)?(sort.direction==='asc'?' ▲':' ▼'):''}</th>
+                        <th key={col} className="sortable" onClick={()=>{const key=sortKeyFor(col);setSort(prev=>({key,direction:prev.key===key&&prev.direction==='asc'?'desc':'asc'}))}}>{col}{sort.key===sortKeyFor(col)?(sort.direction==='asc'?' ▲':' ▼'):''}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
                     {sortedFiltered.slice(0, 1000).map((row, i) => (
-                      <tr key={i} style={{ borderBottom: '1px solid #f4f7fb', background: i % 2 === 0 ? '#fff' : '#fafbfd' }}>
+                      <tr key={i}>
                         {Object.keys(def.keyMap).map(key => {
                           const v = row[key]
                           const label = fmt(v)
@@ -340,15 +284,11 @@ export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser
                           const isMoney = ['ExpectedAmount', 'PaidAmount', 'Balance', 'Amount', 'MonthlyRent', 'SubAmount'].includes(key)
                           const currency = row.Currency ?? row.currency ?? ''
                           return (
-                            <td key={key} style={{ padding: '9px 12px', color: '#374151', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                            <td key={key} className={isMoney ? 'num' : undefined}>
                               {isStatus ? (
-                                <span style={{
-                                  padding: '2px 10px', borderRadius: 20, fontSize: 10, fontWeight: 700,
-                                  background: v === 'Paid' ? '#dcfce7' : v === 'Pending' ? '#fef9c3' : v === 'Partially Paid' ? '#dbeafe' : v === 'Active' ? '#dcfce7' : '#f4f4f5',
-                                  color: v === 'Paid' ? '#16a34a' : v === 'Pending' ? '#854d0e' : v === 'Partially Paid' ? '#1d4ed8' : v === 'Active' ? '#16a34a' : '#6b7280',
-                                }}>{label}</span>
+                                <span className={`rp-pill ${statusTone(v)}`}>{label}</span>
                               ) : isMoney && v !== null && v !== undefined ? (
-                                <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{currency ? `${currency} ` : ''}{Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                <b>{currency ? `${currency} ` : ''}{Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
                               ) : label}
                             </td>
                           )
@@ -357,16 +297,16 @@ export default function ReportsFullPage({ currentUser }: { currentUser: AuthUser
                     ))}
                     {filtered.length > 1000 && (
                       <tr>
-                        <td colSpan={def.columns.length} style={{ padding: '10px 12px', textAlign: 'center', color: '#9ca3af', fontSize: 12 }}>
+                        <td colSpan={def.columns.length} className="rp-muted" style={{ textAlign: 'center' }}>
                           Showing 1,000 of {filtered.length.toLocaleString()} rows — export CSV to get all data.
                         </td>
                       </tr>
                     )}
                   </tbody>
                 </table>
-              )}
-            </div>
-          </div>
+              </div>
+            )}
+          </section>
         </div>
       </div>
     </div>
