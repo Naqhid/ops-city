@@ -12,7 +12,9 @@
  */
 import React, { useEffect, useMemo, useState } from 'react'
 import { countryOptions, ID_TYPES, TENANT_DOC_TYPES } from '../lib/countries'
-import { Check, ChevronLeft, ChevronRight, FileUp, Trash2, X } from 'lucide-react'
+import { Building2, Check, ChevronLeft, ChevronRight, FileText, FileUp, Home, Trash2, User, X } from 'lucide-react'
+import { PageHeader } from '../shared'
+import { showToast } from '../lib/toasts'
 import { apiRequest, apiUpload, createResource, listAll } from '../lib/api'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -26,10 +28,9 @@ interface Props {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-const inp =
-  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100'
-const lbl = 'mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500'
-const reqStar = <span className="ml-0.5 text-rose-500">*</span>
+const inp = 'tm-input'
+const lbl = ''
+const reqStar = <i className="tm-req">*</i>
 
 
 function Field({
@@ -40,7 +41,7 @@ function Field({
   placeholder?: string; disabled?: boolean
 }) {
   return (
-    <label className="block min-w-0">
+    <label className="bm-field">
       <span className={lbl}>{label}{required && reqStar}</span>
       {options
         ? <select className={inp} value={value ?? ''} disabled={disabled} onChange={e => onChange?.(e.target.value)}>
@@ -50,7 +51,7 @@ function Field({
             )}
           </select>
         : <input
-            className={`${inp} ${disabled ? 'bg-slate-100 text-slate-400' : ''}`}
+            className={inp}
             type={type} value={value ?? ''} placeholder={placeholder}
             disabled={disabled} onChange={e => onChange?.(e.target.value)}
           />
@@ -60,12 +61,14 @@ function Field({
 }
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
+  const meta: [React.ReactNode, string] = title.startsWith('Allocation') ? [<Building2 key="i" />, 'Choose the building, floor and unit for this tenant.']
+    : title.startsWith('Tenant Identity') ? [<User key="i" />, 'Identity, contact and employment details of the tenant.']
+    : title.startsWith('Rental') ? [<Home key="i" />, 'Contract term, rent and responsibilities.']
+    : [<FileText key="i" />, 'Attach the tenant documents. They upload when you click Complete.']
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="border-b border-slate-100 px-5 py-4">
-        <h3 className="font-semibold text-slate-800">{title}</h3>
-      </div>
-      <div className="p-5">{children}</div>
+    <section className="bm-section">
+      <header><span>{meta[0]}</span><div><h3>{title}</h3><p>{meta[1]}</p></div></header>
+      {children}
     </section>
   )
 }
@@ -83,6 +86,7 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  useEffect(() => { if (error) showToast(error, 'error') }, [error])
 
   // Data loaded from API
   const [buildings, setBuildings] = useState<AnyRow[]>([])
@@ -346,22 +350,11 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-20">
-      {/* Header */}
-      <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-6 py-4 shadow-sm">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4">
-          <div>
-            <div className="text-xs font-bold uppercase tracking-widest text-sky-600">Create New Tenant</div>
-            <h1 className="mt-0.5 text-lg font-bold text-slate-900">
-              Step {step} of {STEPS.length}: {STEPS[step - 1].label}
-            </h1>
-          </div>
-          <button onClick={onCancel} className="rounded-full border border-slate-200 p-2 text-slate-400 hover:bg-slate-100" aria-label="Cancel">
-            <X size={18} />
-          </button>
-        </div>
+    <div className="page-stack bm-root pb-20">
+      <PageHeader inTopbar title="Create New Tenant" subtitle={`Step ${step} of ${STEPS.length}: ${STEPS[step - 1].label}`} />
+      <div className="bm-editor-card tm-steps">
         {/* Progress bar */}
-        <div className="mx-auto mt-3 max-w-5xl">
+        <div className="mt-3">
           <div className="mb-2 flex justify-between gap-1">
             {STEPS.map(s => (
               <button
@@ -402,10 +395,10 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
 
         {/* ── STEP 1: Allocation ────────────────────────────────────────── */}
         {step === 1 && (
-          <Card title="Allocation — Where will this tenant live?">
+          <Card title="Allocation">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <div>
-                <label className="block min-w-0">
+                <label className="bm-field">
                   <span className={lbl}>Building{reqStar}</span>
                   <select
                     className={inp}
@@ -422,7 +415,7 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
                 </label>
               </div>
               <div>
-                <label className="block min-w-0">
+                <label className="bm-field">
                   <span className={lbl}>Floor{reqStar}</span>
                   <select
                     className={inp}
@@ -440,7 +433,7 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
                 </label>
               </div>
               <div>
-                <label className="block min-w-0">
+                <label className="bm-field">
                   <span className={lbl}>Unit (available only){reqStar}</span>
                   <select
                     className={inp}
@@ -484,7 +477,7 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
               <Field label="Employer / company name" value={identity.company} onChange={v => setIdentity(i => ({ ...i, company: v }))} />
               <Field label="Company contact" value={identity.companyContact} onChange={v => setIdentity(i => ({ ...i, companyContact: v }))} />
               <div className="md:col-span-2 xl:col-span-3">
-                <label className="block"><span className={lbl}>General comments</span><textarea className={inp} rows={2} value={identity.comments} onChange={e => setIdentity(i => ({ ...i, comments: e.target.value }))} /></label>
+                <label className="bm-field"><span className={lbl}>General comments</span><textarea className={inp} rows={2} value={identity.comments} onChange={e => setIdentity(i => ({ ...i, comments: e.target.value }))} /></label>
               </div>
             </div>
           </Card>
@@ -531,17 +524,17 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
             {/* Upload area */}
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 mb-5">
               <div className="grid gap-3 sm:grid-cols-3 mb-3">
-                <label className="block">
+                <label className="bm-field">
                   <span className={lbl}>Document type</span>
                   <select className={inp} value={docType} onChange={e => setDocType(e.target.value)}>
                     {TENANT_DOC_TYPES.map(t => <option key={t}>{t}</option>)}
                   </select>
                 </label>
-                <label className="block">
+                <label className="bm-field">
                   <span className={lbl}>Title</span>
                   <input className={inp} value={docTitle} onChange={e => setDocTitle(e.target.value)} placeholder="Optional title" />
                 </label>
-                <label className="block cursor-pointer">
+                <label className="bm-field cursor-pointer">
                   <span className={lbl}>File</span>
                   <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-500">
                     <FileUp size={15} />

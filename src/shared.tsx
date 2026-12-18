@@ -4,9 +4,23 @@ import { Search, ChevronUp, ChevronDown, ChevronsUpDown, Loader2 } from 'lucide-
 
 export function PageHeader({ title, subtitle, action, inTopbar }: { title:string; subtitle?:string; action?:React.ReactNode; inTopbar?:boolean }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const [indent, setIndent] = useState(0)
   useEffect(() => { if (inTopbar) setSlot(document.getElementById('topbar-subtitle')) }, [inTopbar])
+  // Start the subtitle exactly under the current-page breadcrumb (e.g. "Manage Buildings").
+  useEffect(() => {
+    const box = slot?.parentElement
+    if (!box) return
+    const measure = () => {
+      const current = box.querySelector<HTMLElement>('[aria-current="page"]')
+      setIndent(current ? Math.max(0, Math.round(current.getBoundingClientRect().left - box.getBoundingClientRect().left)) : 0)
+    }
+    measure()
+    const resize = new ResizeObserver(measure); resize.observe(box)
+    const mutation = new MutationObserver(measure); mutation.observe(box, { childList: true, subtree: true, characterData: true })
+    return () => { resize.disconnect(); mutation.disconnect() }
+  }, [slot, subtitle])
   if (inTopbar) {
-    const portal = slot && subtitle ? createPortal(<p className="topbar-subtitle">{subtitle}</p>, slot) : null
+    const portal = slot && subtitle ? createPortal(<p className="topbar-subtitle" style={{ '--crumb-indent': `${indent}px` } as React.CSSProperties}>{subtitle}</p>, slot) : null
     return <>{portal}{action && <div className="page-header">{action}</div>}</>
   }
   return <div className="page-header"><div><h1 className="sr-only">{title}</h1>{subtitle&&<p className="page-subtitle">{subtitle}</p>}</div>{action}</div> }

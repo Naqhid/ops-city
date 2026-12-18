@@ -342,3 +342,48 @@ td small,.data-table td small{font-size:12px}
 .bm-rent-table th{font-size:11.5px}
 .bm-table-scroll .bm-rent-table input,.bm-table-scroll .bm-rent-table select{min-width:0;width:100%}
 .bm-rent-add{margin-top:10px}
+
+/* Feedback: page subtitle starts under the current-page breadcrumb */
+.topbar-title>#topbar-subtitle{align-self:stretch;min-width:0}
+.topbar-subtitle{padding-left:var(--crumb-indent,0)}
+@media(max-width:640px){.topbar-subtitle{padding-left:0}}
+
+/* Feedback: "Building images" title on the same row as "Building information",
+   Electricity/W row level with Category and Comments level with Category Name.
+   One 7-row grid: header row + six field rows; the right side uses subgrid rows. */
+@media(min-width:901px){
+  .bm-info-section{grid-template-rows:auto repeat(6,auto);row-gap:12px}
+  .bm-info-section>header{grid-column:1;grid-row:1;margin:0;align-self:center}
+  .bm-info-section .bm-info-left,.bm-info-section .bm-info-right{display:contents}
+  .bm-info-section .bm-info-left>*{grid-column:1;margin:0}
+  .bm-info-section .bm-info-left>:nth-child(1){grid-row:2}
+  .bm-info-section .bm-info-left>:nth-child(2){grid-row:3}
+  .bm-info-section .bm-info-left>:nth-child(3){grid-row:4}
+  .bm-info-section .bm-info-left>:nth-child(4){grid-row:5}
+  .bm-info-section .bm-info-left>:nth-child(5){grid-row:6}
+  .bm-info-section .bm-info-left>:nth-child(6){grid-row:7}
+  .bm-info-section .bm-info-media{grid-column:2/4;grid-row:1/6;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:subgrid;row-gap:12px;padding:0 12px 12px;min-width:0}
+  .bm-info-section .bm-info-media>.bm-media-head{grid-row:1;align-self:center;margin:0;padding:10px 0}
+  .bm-info-section .bm-info-media>.bm-viewer{grid-row:2/5;aspect-ratio:auto;height:100%;min-height:0}
+  .bm-info-section .bm-info-media>.bm-media-controls{grid-row:5;align-self:end;margin:0}
+  .bm-info-section .bm-info-extra{grid-column:2/4;grid-row:6/8;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:subgrid;gap:12px 16px;margin:0}
+  .bm-info-section .bm-info-extra>*{margin:0}
+}
+
+/* Tenant Maintenance pages use the Buildings theme */
+.tm-count{display:inline-flex;align-items:baseline;gap:6px;border:1px solid #e3e9f3;background:#f8fafc;border-radius:9px;padding:7px 11px;font-size:12px;color:#64748b}
+.tm-count b{font-size:14px;color:#1e293b}
+.bm-message.tm-info{background:#f1f6fd;color:#475569;margin:0 16px 16px}
+.bm-table-scroll.tm-table table{min-width:0}
+.bm-table-scroll.tm-table td{padding:10px 12px;border-top:1px solid #edf1f6;font-size:13px;color:#334155;vertical-align:middle}
+.bm-field textarea,.bm-field .tm-input{width:100%;border:1px solid #dfe6f0;border-radius:8px;background:#fff;padding:9px 12px;color:#1f2937;font-size:14px;min-width:0}
+.bm-field select.tm-input,.bm-field input.tm-input{height:42px;padding:0 12px}
+.bm-field textarea:focus,.bm-field .tm-input:focus{border-color:#2563eb;outline:3px solid #2563eb18}
+.bm-field .tm-req{font-style:normal;color:#e34b64;margin-left:3px}
+.bm-editor-card.tm-steps{padding:16px 20px}
+.bm-editor-card .form-shell{background:none;border:0;border-radius:0;box-shadow:none;padding:0}
+
+/* Tenant list: secondary filters on one wrapping row, sized to their content */
+.tm-filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:0 16px 16px}
+.tm-filters select{width:auto!important;min-width:170px;flex:0 1 auto}
+.tm-filters label{white-space:nowrap}

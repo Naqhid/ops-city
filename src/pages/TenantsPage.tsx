@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { apiBlob, apiRequest as apiRequestWithToasts, apiUpload as apiUploadWithToasts, createResource, listAll, updateResource } from "../lib/api";
-import { Download, Eye, Pencil, Trash2 } from "lucide-react";
-import { DataTable } from "../shared";
+import { ArrowLeft, Building2, Check, Download, Eye, FileText, Home, Paperclip, Pencil, Plus, RefreshCw, Trash2, User } from "lucide-react";
+import { DataTable, PageHeader, Status } from "../shared";
+import { showToast } from "../lib/toasts";
 import { TenantAgreementsTab } from "./TenantAgreementsTab";
 import { InvoiceHistoryModal } from "./InvoiceHistoryModal";
 import { countryOptions, ID_TYPES, TENANT_DOC_TYPES } from "../lib/countries";
@@ -88,11 +89,11 @@ function Field({ label, value, onChange, required, type = "text", disabled, opti
   label: string; value?: string; onChange?: (v: string) => void; required?: boolean; type?: string;
   disabled?: boolean; options?: (string | { label: string; value: string })[]; placeholder?: string;
 }) {
-  return <label className="block min-w-0">
-    <span className={labelClass}>{label}{required && <span className="ml-1 text-rose-500">*</span>}</span>
-    {options ? <select className={inputClass} value={value ?? ""} disabled={disabled} onChange={e => onChange?.(e.target.value)}>
+  return <label className="bm-field">
+    <span>{required && <i>*</i>}{label}</span>
+    {options ? <select value={value ?? ""} disabled={disabled} onChange={e => onChange?.(e.target.value)}>
       {options.map(o => typeof o === "string" ? <option key={o} value={o}>{o}</option> : <option key={o.value} value={o.value}>{o.label}</option>)}
-    </select> : <input className={`${inputClass} ${disabled ? "bg-slate-100 text-slate-400" : ""}`} type={type} value={value ?? ""} placeholder={placeholder} disabled={disabled} onChange={e => onChange?.(e.target.value)} />}
+    </select> : <input type={type} value={value ?? ""} placeholder={placeholder} disabled={disabled} onChange={e => onChange?.(e.target.value)} />}
   </label>;
 }
 function AddressLink({ lines }: { lines: [string, string][] }) {
@@ -104,16 +105,24 @@ function AddressLink({ lines }: { lines: [string, string][] }) {
     </div></div>}
   </div>;
 }
-function Section({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
-  return <section className={`${cardClass} ${className}`}>
-    <div className="border-b border-slate-100 px-5 py-4"><h3 className="font-semibold text-slate-800">{title}</h3></div>
-    <div className="p-5">{children}</div>
+// Same section card as the Buildings pages: icon, uppercase title and a short note.
+const SECTION_META: Record<string, [React.ReactNode, string]> = {
+  "Building": [<Building2 key="i"/>, "Building and unit allocated to this tenant."],
+  "Tenant Details": [<User key="i"/>, "Identity, contact and employment details of the tenant."],
+  "Attachment Files": [<Paperclip key="i"/>, "Documents attached to this tenant."],
+  "Rent Details": [<Home key="i"/>, "Contract term, rent and the rental payment schedule."],
+};
+function Section({ title, children, className = "", note }: { title: string; children: React.ReactNode; className?: string; note?: string }) {
+  const [icon, defaultNote] = SECTION_META[title] ?? [<FileText key="i"/>, "Maintain the tenant information and related records."];
+  return <section className={`bm-section ${className}`}>
+    <header><span>{icon}</span><div><h3>{title}</h3><p>{note ?? defaultNote}</p></div></header>
+    {children}
   </section>;
 }
 function SimpleTable({ headers, children }: { headers: string[]; children: React.ReactNode }) {
-  return <div className="w-full overflow-x-auto rounded-xl border border-slate-200">
-    <table className="w-full border-collapse text-sm">
-      <thead><tr>{headers.map((h, i) => <th key={i} className="whitespace-nowrap border-b border-slate-200 bg-slate-100 px-4 py-3 text-left font-semibold text-slate-700">{h}</th>)}</tr></thead>
+  return <div className="bm-table-scroll tm-table">
+    <table>
+      <thead><tr>{headers.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
       <tbody>{children}</tbody>
     </table>
   </div>;
@@ -127,6 +136,7 @@ function Button({ children, onClick, tone = "primary", type = "button", disabled
     danger: "bg-rose-600 text-white hover:bg-rose-700",
     light: "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
   };
+  if (tone === "primary" || tone === "light") return <button type={type} onClick={onClick} disabled={disabled} title={title} aria-label={title} className={tone === "primary" ? "primary-btn" : "secondary-btn"}>{children}</button>;
   return <button type={type} onClick={onClick} disabled={disabled} title={title} aria-label={title} className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 ${tones[tone]}`}>{children}</button>;
 }
 function IconButton({ children, onClick, tone = "success", title }: { children: React.ReactNode; onClick?: () => void; tone?: "success" | "danger" | "primary"; title?: string }) {
@@ -276,7 +286,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     } catch { return false; }
   };
 
-  const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2800); };
+  const notify = (message: string) => showToast(message, /fail|error|could not|cannot|complete the required|must|invalid|not found|denied/i.test(message) ? "error" : "success");
 
   const loadTenantLease = async (tenantId: number) => {
     setLeaseLoading(true);
@@ -713,20 +723,24 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   const showForm = (key: string, label: string, required = false, options?: (string | {label: string; value: string})[], disabled = false) => <Field label={label} value={form[key] ?? ""} onChange={v => updateForm(key, v)} required={required} options={options} disabled={disabled} />;
   const showSchedule = (key: keyof typeof schedule, label: string, options?: string[], type = "text") => <Field label={label} type={type} value={schedule[key]} onChange={v => setSchedule(p => ({ ...p, [key]: v }))} options={options} />;
 
-  return <div className="min-h-screen bg-slate-100 text-slate-800">
-    {apiError && <div role="alert" className="m-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">Backend: {apiError}</div>}
+  return <div className="page-stack bm-root">
+    <PageHeader inTopbar title="Tenants and Rentals" subtitle={!selectedBuilding ? "Select a building to view and manage its tenants." : !selectedTenant ? `Tenants of ${selectedBuilding.name} (${selectedBuilding.id}). Open a tenant to manage its details, rent and documents.` : `${selectedTenant.name || "New tenant"} · ${selectedBuilding.name} / ${selectedTenant.floor || "Floor"} / Unit ${selectedTenant.unit || "-"}`}/>
+    {apiError && <div role="alert" className="bm-message">Backend: {apiError}</div>}
 
 
-    <div className="mx-auto max-w-[1600px] px-4 py-6 lg:px-8">
+    <div>
       {!selectedBuilding ? <>
-        <div className={cardClass}>
-          <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div className="flex flex-wrap items-center gap-4"><div><h2 className="font-semibold text-slate-800">Buildings</h2><p className="mt-1 text-xs text-slate-500">Select a building code to open its tenant list.</p></div><div className="flex gap-2"><div className="flex items-baseline gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5"><span className="text-xs text-slate-500">Buildings</span><span className="text-base font-bold text-slate-800">{buildings.length}</span></div><div className="flex items-baseline gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5"><span className="text-xs text-slate-500">Tenants</span><span className="text-base font-bold text-slate-800">{tenants.length}</span></div></div></div><div className="flex gap-2"><input className={`${inputClass} sm:max-w-xs`} placeholder="Search buildings..." value={buildingSearch} onChange={e => setBuildingSearch(e.target.value)}/><Button tone="light" onClick={() => void loadDirectory()}>Refresh</Button></div></div>
-          {loading ? <p className="p-5 text-sm text-slate-500">Loading buildings and tenants…</p> : <DataTable data={filteredBuildings} columns={[{key:'id',label:'Building',render:(val,row)=>(<button className="font-semibold text-sky-700 underline-offset-4 hover:underline" onClick={()=>{setSelectedBuilding(row);setTenantSearch("")}}>{val}</button>)},{key:'name',label:'Building Name'},{key:'type',label:'Building Type'},{key:'category',label:'Category'},{key:'categoryName',label:'Category Name',render:(val)=>val||'—'},{key:'address',label:'Address',render:(val)=>val||'—'},{key:'latitude',label:'Latitude',render:(val)=>val||'—'},{key:'longitude',label:'Longitude',render:(val)=>val||'—'},{key:'status',label:'Status',render:(val)=>(<span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">{val}</span>)},{key:'electricity',label:'Electricity Number',render:(val)=>val||'—'},{key:'water',label:'Water Number',render:(val)=>val||'—'}]} pageSize={25} searchable={false} emptyMessage="No buildings found" onRowClick={(row)=>{setSelectedBuilding(row);setTenantSearch("")}}/>}
+        <div className="panel">
+          <div className="flex flex-wrap items-center gap-3 p-4">
+            <label className="search" style={{flex:'1 1 260px'}}><input aria-label="Search buildings" placeholder="Search building code, name, type, category, status" value={buildingSearch} onChange={e => setBuildingSearch(e.target.value)}/></label>
+            <span className="tm-count">Buildings <b>{buildings.length}</b></span><span className="tm-count">Tenants <b>{tenants.length}</b></span>
+            <button className="secondary-btn" onClick={() => void loadDirectory()} disabled={loading}><RefreshCw size={15}/> Refresh</button>
+          </div>
+          {loading ? <div className="bm-message tm-info">Loading buildings and tenants…</div> : <DataTable data={filteredBuildings} columns={[{key:'id',label:'Building code',render:(val,row)=>(<button className="bm-link" onClick={()=>{setSelectedBuilding(row);setTenantSearch("")}}>{val}</button>)},{key:'name',label:'Building name',render:(val)=><b>{val}</b>},{key:'type',label:'Building type',render:(val)=>val||'—'},{key:'category',label:'Category',render:(val,row)=>row.categoryName?`${val} / ${row.categoryName}`:(val||'—')},{key:'address',label:'Address',render:(val)=>val||'—'},{key:'status',label:'Status',render:(val)=><Status>{val}</Status>},{key:'electricity',label:'Electricity number',render:(val)=>val||'—'},{key:'water',label:'Water number',render:(val)=>val||'—'},{key:'actions',label:'Actions',sortable:false,render:(_,row)=><div className="bm-row-actions"><button title="Open tenants" onClick={()=>{setSelectedBuilding(row);setTenantSearch("")}}><Eye size={14}/></button></div>}]} pageSize={25} searchable={false} emptyMessage="No buildings found" onRowClick={(row)=>{setSelectedBuilding(row);setTenantSearch("")}}/>}
         </div>
       </> : !selectedTenant ? <>
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-4"><div><button onClick={() => setSelectedBuilding(null)} className="mb-3 text-sm font-semibold text-sky-700 hover:underline">← All buildings</button><h1 className="text-2xl font-bold text-slate-900">Tenants</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} <span className="mx-2">•</span>{selectedBuilding.id}</p></div><div className="flex gap-2"><Button onClick={()=>_props.onNewTenant ? _props.onNewTenant() : startNewTenant()}>＋ Create New</Button></div></div>
-        <div className={cardClass}><div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-semibold">Tenant directory</h2><p className="mt-1 text-xs text-slate-500">Click a tenant name to open the tenant setup tabs.</p></div><div className="flex flex-wrap items-center gap-2"><input className={`${inputClass} sm:max-w-xs`} placeholder="Search tenants..." value={tenantSearch} onChange={e => setTenantSearch(e.target.value)}/><select aria-label="Filter tenant status" className={inputClass} value={tenantStatusFilter} onChange={e=>setTenantStatusFilter(e.target.value)}><option value="">All statuses</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>t.status))].map(value=><option key={value}>{value}</option>)}</select><select aria-label="Filter tenant type" className={inputClass} value={tenantTypeFilter} onChange={e=>setTenantTypeFilter(e.target.value)}><option value="">All types</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>t.type))].map(value=><option key={value}>{value}</option>)}</select><Button tone="light" onClick={exportTenantDirectory} disabled={!filteredTenants.length}><Download size={14}/> Export</Button><Button tone="light" onClick={() => void loadDirectory()}>Refresh</Button></div></div>
-          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-4">
+        <div className="panel"><div className="flex flex-wrap items-center gap-3 p-4"><button className="secondary-btn" onClick={() => setSelectedBuilding(null)}><ArrowLeft size={15}/> All buildings</button><label className="search" style={{flex:'1 1 240px'}}><input aria-label="Search tenants" placeholder="Search tenant name, unit, phone, email" value={tenantSearch} onChange={e => setTenantSearch(e.target.value)}/></label><select aria-label="Filter tenant status" className={inputClass} style={{width:'auto'}} value={tenantStatusFilter} onChange={e=>setTenantStatusFilter(e.target.value)}><option value="">All statuses</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>t.status))].map(value=><option key={value}>{value}</option>)}</select><select aria-label="Filter tenant type" className={inputClass} style={{width:'auto'}} value={tenantTypeFilter} onChange={e=>setTenantTypeFilter(e.target.value)}><option value="">All types</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>t.type))].map(value=><option key={value}>{value}</option>)}</select><Button tone="light" onClick={exportTenantDirectory} disabled={!filteredTenants.length}><Download size={14}/> Export</Button><button className="secondary-btn" onClick={() => void loadDirectory()} disabled={loading}><RefreshCw size={15}/> Refresh</button><button className="primary-btn" onClick={()=>_props.onNewTenant ? _props.onNewTenant() : startNewTenant()}><Plus size={17}/> Create New</button></div>
+          <div className="tm-filters">
             <select aria-label="Filter nationality" className={inputClass} value={tenantNationalityFilter} onChange={e=>setTenantNationalityFilter(e.target.value)}><option value="">All nationalities</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>String(t.raw.Nationality??t.raw.Country??"")).filter(Boolean))].map(value=><option key={value}>{value}</option>)}</select>
             <select aria-label="Filter lease status" className={inputClass} value={tenantLeaseStatusFilter} onChange={e=>setTenantLeaseStatusFilter(e.target.value)}><option value="">All lease statuses</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>String(t.raw.ContractStatus??t.raw.LeaseStatus??"")).filter(Boolean))].map(value=><option key={value}>{value}</option>)}</select>
             <select aria-label="Filter occupancy" className={inputClass} value={tenantOccupancyFilter} onChange={e=>setTenantOccupancyFilter(e.target.value)}><option value="">All occupancy</option>{[...new Set(tenants.filter(t=>t.buildingId===selectedBuilding?.recordId).map(t=>String(t.raw.OccupancyStatus??t.raw.UnitStatus??(t.status.toLowerCase()==="active"?"Occupied":"Available"))))].map(value=><option key={value}>{value}</option>)}</select>
@@ -734,12 +748,13 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
             <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" checked={tenantRenewalFilter} onChange={e=>setTenantRenewalFilter(e.target.checked)}/> Renewal due in 90 days</label>
             <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" checked={tenantExpiredIdFilter} onChange={e=>setTenantExpiredIdFilter(e.target.checked)}/> Expired ID</label>
           </div>
-          {loading ? <p className="p-5 text-sm text-slate-500">Loading tenants…</p> : <DataTable data={filteredTenants.map(t=>({...t,tenantId:String(t.id),phone:String(t.raw.Phone||t.raw.ContactNo||t.raw.ContactNumber||""),email:String(t.raw.Email||t.raw.ContactEmail||t.raw.TenantEmail||""),leaseEnd:String(t.raw.ContractEndDate||t.raw.EndDate||"").slice(0,10)}))} columns={[{key:"tenantId",label:"Tenant ID"},{key:"name",label:"Tenant Name",render:(val,row)=>(<button className="font-semibold text-sky-700 hover:underline" onClick={()=>openTenant(row)}>{val}</button>)},{key:"type",label:"Tenant Type"},{key:"status",label:"Tenant Status",render:(val)=>(<span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${val === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{val}</span>)},{key:"floor",label:"Floor"},{key:"unit",label:"Unit"},{key:"phone",label:"Phone"},{key:"email",label:"Email"},{key:"leaseEnd",label:"Lease end date"}]} pageSize={25} emptyMessage="No tenants found" onRowClick={(row)=>openTenant(row)}/> }
+          {loading ? <p className="p-5 text-sm text-slate-500">Loading tenants…</p> : <DataTable data={filteredTenants.map(t=>({...t,tenantId:String(t.id),phone:String(t.raw.Phone||t.raw.ContactNo||t.raw.ContactNumber||""),email:String(t.raw.Email||t.raw.ContactEmail||t.raw.TenantEmail||""),leaseEnd:String(t.raw.ContractEndDate||t.raw.EndDate||"").slice(0,10)}))} columns={[{key:"tenantId",label:"Tenant ID"},{key:"name",label:"Tenant Name",render:(val,row)=>(<button className="bm-link" onClick={()=>openTenant(row)}>{val}</button>)},{key:"type",label:"Tenant Type"},{key:"status",label:"Tenant Status",render:(val)=>(<Status>{val}</Status>)},{key:"floor",label:"Floor"},{key:"unit",label:"Unit"},{key:"phone",label:"Phone"},{key:"email",label:"Email"},{key:"leaseEnd",label:"Lease end date"}]} pageSize={25} searchable={false} emptyMessage="No tenants found" onRowClick={(row)=>openTenant(row)}/> }
         </div>
       </> : <>
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><button onClick={handleBackToTenants} className="mb-2 text-sm font-semibold text-sky-700 hover:underline">← Back to tenants</button><h1 className="text-2xl font-bold text-slate-900">{selectedTenant.name}</h1><p className="mt-1 text-sm text-slate-500">{selectedBuilding.name} / {selectedTenant.floor} / Unit {selectedTenant.unit}</p></div><div className="flex gap-2"><Button tone="light" onClick={handleBackToTenants}>Close</Button><Button onClick={saveAll}>Save changes</Button></div></div>
-        <div className="mb-5 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
-          {(["Tenant", "Lease/Rentals", "Transactions", "Close Out", "Lease Versions", "Agreements", "History"] as const).map(t => <button key={t} onClick={() => { setTab(t as any); if (t === "History" && selectedTenant.id > 0) void loadTenantHistory(selectedTenant.id).catch(() => {}); if (t === "Lease Versions" && selectedTenant.id > 0) void loadLeaseVersions(selectedTenant.id).catch(() => {}); }} className={`rounded-lg px-5 py-3 text-sm font-semibold transition ${tab === t ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"}`}>{t}</button>)}
+        <div className="bm-editor-card">
+        <div className="bm-tabbar">
+          <div className="bm-tabs">{(["Tenant", "Lease/Rentals", "Transactions", "Close Out", "Lease Versions", "Agreements", "History"] as const).map(t => <button key={t} className={tab === t ? "active" : ""} onClick={() => { setTab(t as any); if (t === "History" && selectedTenant.id > 0) void loadTenantHistory(selectedTenant.id).catch(() => {}); if (t === "Lease Versions" && selectedTenant.id > 0) void loadLeaseVersions(selectedTenant.id).catch(() => {}); }}>{t}</button>)}</div>
+          <div className="bm-actions"><button className="secondary-btn" onClick={handleBackToTenants}><ArrowLeft size={16}/> Back to tenants</button><button className="secondary-btn" onClick={handleBackToTenants}>Cancel</button><button className="primary-btn" onClick={saveAll}><Check size={16}/> Save tenant</button></div>
         </div>
 
         {tab === "Tenant" && <div className="form-shell space-y-5">
@@ -934,12 +949,11 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
           hasPermission={hasPermission}
         />}
         {tab === "Agreements" && !selectedTenant.id && <Section title="Agreements"><p className="text-sm text-slate-500">Save the tenant first before generating agreements.</p></Section>}
+        </div>
       </>}
     </div>
 
-    <footer className="mt-8 border-t border-slate-200 bg-white px-5 py-5 text-center text-xs text-slate-400">© 2026 Wiremelts Technologies · CityApp. All rights reserved.</footer>
 
-    {toast && <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-slate-900 px-5 py-3 text-sm font-medium text-white shadow-xl">{toast}</div>}
 
     {(showRentModal || showPaymentModal || showReceiptModal) && <div className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4" onClick={() => { setShowRentModal(false); setShowPaymentModal(false); setShowReceiptModal(false); }}>
       <div className="my-8 w-full max-w-xl rounded-2xl bg-white shadow-2xl" onClick={e => e.stopPropagation()}>
