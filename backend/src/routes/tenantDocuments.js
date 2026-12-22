@@ -33,12 +33,25 @@ async function loadTenant(req, tenantId) {
 router.get('/', requirePermission('tenants.view'), async (req, res, next) => { try {
   const tenant = await loadTenant(req, req.query.tenantId);
   const tenantScope = scope(req);
-  const [rows] = await pool.query(
-    `    SELECT a.ID,a.Name,a.ContentType,a.TypeID,a.Title,a.Description,a.EffectiveDate,a.ExpiryDate,a.VisibilityLevel,a.Version,a.PreviousAttachmentID,a.UpdatedDate
-     FROM TenantAttachment a JOIN Tenant t ON t.TenantID = a.TenantID
-    WHERE a.TenantID = ? AND COALESCE(a.IsArchived,0)=0${tenantScope.sql} ORDER BY a.ID DESC`,
-    [tenant.TenantID, ...tenantScope.params]
-  );
+  let rows;
+  try {
+    [rows] = await pool.query(
+      `    SELECT a.ID,a.Name,a.ContentType,a.TypeID,a.Title,a.Description,a.EffectiveDate,a.ExpiryDate,a.VisibilityLevel,a.Version,a.PreviousAttachmentID,a.UpdatedDate
+       FROM TenantAttachment a JOIN Tenant t ON t.TenantID = a.TenantID
+      WHERE a.TenantID = ? AND COALESCE(a.IsArchived,0)=0${tenantScope.sql} ORDER BY a.ID DESC`,
+      [tenant.TenantID, ...tenantScope.params]
+    );
+  } catch (e) {
+    if (e.code !== 'ER_BAD_FIELD_ERROR') throw e;
+    // Database without migration 015 (document versions): list with the original columns.
+    console.warn('TenantAttachment is missing migration 015 columns; run backend/database/migrate.js', e.sqlMessage);
+    [rows] = await pool.query(
+      `SELECT a.ID,a.Name,a.ContentType,a.TypeID,a.Title,a.UpdatedDate
+       FROM TenantAttachment a JOIN Tenant t ON t.TenantID = a.TenantID
+      WHERE a.TenantID = ?${tenantScope.sql} ORDER BY a.ID DESC`,
+      [tenant.TenantID, ...tenantScope.params]
+    );
+  }
   res.json({data: rows});
 } catch (e) { next(e); } });
 

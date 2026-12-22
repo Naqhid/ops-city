@@ -43,6 +43,14 @@ function amountValue(value, label, {allowZero = true} = {}) {
   return amount;
 }
 
+let extraCostCache = null;
+async function extraCostColumns(conn) {
+  if (extraCostCache && extraCostCache.length === 3) return extraCostCache;
+  const [rows] = await conn.query("SHOW COLUMNS FROM PropertyLease WHERE Field IN ('MaintenanceCost','PrivParkingCost','MiscCost')");
+  extraCostCache = rows.map(row => row.Field);
+  return extraCostCache;
+}
+
 function validatePeriod(startDate, endDate) {
   if (endDate <= startDate) throw bad('Lease end date must be after its start date');
 }
@@ -170,6 +178,13 @@ async function saveLease(req, entityType, body, previous = null) {
       Description: body.Description ?? previous?.Description ?? null,
       UpdatedBy: req.user.email,
     };
+    // Extra monthly costs (migration 022). Only written once the columns exist, so leases keep saving before it runs.
+    for (const key of await extraCostColumns(conn)) {
+      const raw = body[key] ?? previous?.[key] ?? null;
+      const amount = raw === null || raw === '' ? null : Number(raw);
+      if (amount !== null && (!Number.isFinite(amount) || amount < 0)) throw bad(`${key.replace(/([A-Z])/g, ' $1').trim()} must be a non-negative amount`);
+      values[key] = amount;
+    }
     let leaseId = previous?.LeaseID;
     if (previous) {
       const [paid] = await conn.query(

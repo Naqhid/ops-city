@@ -12,6 +12,9 @@
  */
 import React, { useEffect, useMemo, useState } from 'react'
 import { countryOptions, ID_TYPES, TENANT_DOC_TYPES } from '../lib/countries'
+
+// Same currency list as the unit rent grid on Manage Buildings.
+const CURRENCIES = ['QAR', 'INR', 'AED', 'KWD', 'SAR', 'BHD', 'OMR', 'USD', 'SGD', 'AUD']
 import { Building2, Check, ChevronLeft, ChevronRight, FileText, FileUp, Home, Trash2, User, X } from 'lucide-react'
 import { PageHeader } from '../shared'
 import { showToast } from '../lib/toasts'
@@ -120,10 +123,65 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
     termYears: '', termMonths: '', termDays: '',
     start: '', end: '',
     noticePeriod: '', noticePeriodType: 'Months', noticeDate: '', renewalDate: '',
-    monthlyRent: '', currency: 'QAR', paymentMethod: 'Bank Transfer', rentReference: '',
-    securityDeposit: '', securityDepositCurrency: 'QAR', securityDepositMethod: 'Cash Deposit', securityDepositRef: '',
+    monthlyRent: '', currency: 'QAR', paymentMethod: 'Bank Transfer',
+    securityDeposit: '', maintenanceCost: '', parkingCost: '', miscCost: '',
     utilities: 'Personal', maintenance: 'Active',
   })
+  // Set when the rent figures were copied from the unit's Active rent row (Manage Buildings > Lease/Rent details).
+  const [rentSource, setRentSource] = useState('')
+
+  // End date follows start date + term; notice date follows end date - notice period. Both stay editable.
+  const termEnd = (start: string, y: string, m: string, d: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !(Number(y) || Number(m) || Number(d))) return ''
+    const date = new Date(`${start}T00:00:00Z`)
+    date.setUTCFullYear(date.getUTCFullYear() + (Number(y) || 0))
+    date.setUTCMonth(date.getUTCMonth() + (Number(m) || 0))
+    date.setUTCDate(date.getUTCDate() + (Number(d) || 0) - 1) // a 1-year term from 1 Jan ends on 31 Dec
+    return date.toISOString().slice(0, 10)
+  }
+  const noticeFrom = (end: string, period: string, unit: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(end) || !Number(period)) return ''
+    const date = new Date(`${end}T00:00:00Z`), n = Number(period)
+    if (unit === 'Years') date.setUTCFullYear(date.getUTCFullYear() - n)
+    else if (unit === 'Months') date.setUTCMonth(date.getUTCMonth() - n)
+    else date.setUTCDate(date.getUTCDate() - n)
+    return date.toISOString().slice(0, 10)
+  }
+  const updateContract = (patch: Partial<typeof contract>) => setContract(c => {
+    const next = { ...c, ...patch }
+    if (['start', 'termYears', 'termMonths', 'termDays'].some(k => k in patch)) {
+      const end = termEnd(next.start, next.termYears, next.termMonths, next.termDays)
+      if (end) next.end = end
+    }
+    if (['start', 'end', 'termYears', 'termMonths', 'termDays', 'noticePeriod', 'noticePeriodType'].some(k => k in patch)) {
+      const notice = noticeFrom(next.end, next.noticePeriod, next.noticePeriodType)
+      if (notice) next.noticeDate = notice
+    }
+    return next
+  })
+
+  // Pre-fill rent figures from the unit's Active rent row when a unit is chosen.
+  useEffect(() => {
+    if (!alloc.unitId) { setRentSource(''); return }
+    let alive = true
+    listAll<AnyRow>('unit-rents').then(rows => {
+      if (!alive) return
+      const row = rows.find(r => String(r.UnitID) === String(alloc.unitId) && String(r.Status) === 'Active')
+      if (!row) { setRentSource(''); return }
+      const amount = (v: unknown) => v === null || v === undefined || v === '' ? '' : String(Number(v))
+      setContract(c => ({
+        ...c,
+        currency: String(row.Currency || c.currency),
+        securityDeposit: amount(row.LeaseAmount),
+        monthlyRent: amount(row.BaseRent),
+        maintenanceCost: amount(row.MaintenanceCost),
+        parkingCost: amount(row.PrivParkingCost),
+        miscCost: amount(row.MiscCost),
+      }))
+      setRentSource(`Rent details copied from the unit's Active rent row (${String(row.RentDate ?? '').slice(0, 10)}).`)
+    }).catch(() => { if (alive) setRentSource('') })
+    return () => { alive = false }
+  }, [alloc.unitId])
 
   // ── Step 6 — Documents ───────────────────────────────────────────────────
   const [docTitle, setDocTitle] = useState('')
@@ -195,6 +253,13 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
         if (contract.start >= contract.end) return 'Contract end date must be after the start date.'
         if (!contract.monthlyRent || Number(contract.monthlyRent) <= 0) return 'Monthly rent must be greater than zero.'
         if (!contract.currency.trim()) return 'Currency is required.'
+        const expectedEnd = termEnd(contract.start, contract.termYears, contract.termMonths, contract.termDays)
+        if (expectedEnd && contract.end !== expectedEnd) return `Contract end date must match the term (${[contract.termYears && `${contract.termYears} year(s)`, contract.termMonths && `${contract.termMonths} month(s)`, contract.termDays && `${contract.termDays} day(s)`].filter(Boolean).join(', ')}): expected ${expectedEnd}. Change the term or the end date.`
+        if (contract.noticeDate && (contract.noticeDate > contract.end || contract.noticeDate < contract.start)) return 'Notice date must fall between the contract start and end dates.'
+        if (contract.renewalDate && (contract.renewalDate < contract.start || contract.renewalDate > contract.end)) return 'Renewal date must fall within the contract period.'
+        for (const [label, v] of [['Lease amount / security deposit', contract.securityDeposit], ['Monthly maintenance', contract.maintenanceCost], ['Private parking cost', contract.parkingCost], ['Miscellaneous cost', contract.miscCost]] as const) {
+          if (v !== '' && (!Number.isFinite(Number(v)) || Number(v) < 0)) return `${label} must be a non-negative amount.`
+        }
       }
     }
     return ''
@@ -257,8 +322,11 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
         MonthlyRent: Number(contract.monthlyRent),
         Currency: contract.currency,
         SecurityDeposit: Number(contract.securityDeposit || 0),
+        MaintenanceCost: contract.maintenanceCost === '' ? null : Number(contract.maintenanceCost),
+        PrivParkingCost: contract.parkingCost === '' ? null : Number(contract.parkingCost),
+        MiscCost: contract.miscCost === '' ? null : Number(contract.miscCost),
         PaymentMethod: contract.paymentMethod,
-        Reference: contract.rentReference || null,
+        RenewalDate: contract.renewalDate || null,
       }),
     })
   }
@@ -463,14 +531,15 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
         {step === 2 && (
           <Card title="Tenant Identity and Contact">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {/* Same order as Tenant Details on the Tenants & Rentals page: name on its own row, then ID, personal, contact and work details. */}
               <Field label="Tenant name" value={identity.name} onChange={v => setIdentity(i => ({ ...i, name: v }))} required />
-              <Field label="ID type" value={identity.idType} onChange={v => setIdentity(i => ({ ...i, idType: v }))} required options={ID_TYPES} />
+              <div className="md:col-start-1"><Field label="ID type" value={identity.idType} onChange={v => setIdentity(i => ({ ...i, idType: v }))} required options={ID_TYPES} /></div>
               <Field label="ID / Registration number" value={identity.idNumber} onChange={v => setIdentity(i => ({ ...i, idNumber: v }))} required />
               <Field label="ID expiry date" type="date" value={identity.idExpiry} onChange={v => setIdentity(i => ({ ...i, idExpiry: v }))} required />
-              <Field label="Nationality / Country" value={identity.nationality} onChange={v => setIdentity(i => ({ ...i, nationality: v }))} required options={countryOptions(identity.nationality)} />
               <Field label="Gender" value={identity.gender} onChange={v => setIdentity(i => ({ ...i, gender: v }))} options={['', 'Male', 'Female', 'Other']} />
               <Field label="Date of birth" type="date" value={identity.dateOfBirth} onChange={v => setIdentity(i => ({ ...i, dateOfBirth: v }))} />
               <Field label="Marital status" value={identity.maritalStatus} onChange={v => setIdentity(i => ({ ...i, maritalStatus: v }))} options={['', 'Single', 'Married', 'Divorced', 'Widowed']} />
+              <Field label="Nationality / Country" value={identity.nationality} onChange={v => setIdentity(i => ({ ...i, nationality: v }))} required options={countryOptions(identity.nationality)} />
               <Field label="Contact phone" value={identity.contactNo} onChange={v => setIdentity(i => ({ ...i, contactNo: v }))} />
               <Field label="Contact email" type="email" value={identity.contactEmail} onChange={v => setIdentity(i => ({ ...i, contactEmail: v }))} required />
               <Field label="Nature of work" value={identity.natureOfWork} onChange={v => setIdentity(i => ({ ...i, natureOfWork: v }))} options={['Employed', 'Self Employed', 'Business', 'Other']} />
@@ -491,26 +560,26 @@ export default function TenantStepperForm({ onCancel, onComplete, initialAllocat
               <Field label="Contract status" value={contract.contractStatus} onChange={v => setContract(c => ({ ...c, contractStatus: v }))} options={['Active', 'Inactive', 'Draft']} />
               {contract.isRentActive === 'Yes' && <>
                 <div className="grid grid-cols-3 gap-2">
-                  <Field label="Term — years" type="number" value={contract.termYears} onChange={v => setContract(c => ({ ...c, termYears: v }))} />
-                  <Field label="Months" type="number" value={contract.termMonths} onChange={v => setContract(c => ({ ...c, termMonths: v }))} />
-                  <Field label="Days" type="number" value={contract.termDays} onChange={v => setContract(c => ({ ...c, termDays: v }))} />
+                  <Field label="Term — years" type="number" value={contract.termYears} onChange={v => updateContract({ termYears: v })} />
+                  <Field label="Months" type="number" value={contract.termMonths} onChange={v => updateContract({ termMonths: v })} />
+                  <Field label="Days" type="number" value={contract.termDays} onChange={v => updateContract({ termDays: v })} />
                 </div>
-                <Field label="Contract start date" type="date" value={contract.start} onChange={v => setContract(c => ({ ...c, start: v }))} required />
-                <Field label="Contract end date" type="date" value={contract.end} onChange={v => setContract(c => ({ ...c, end: v }))} required />
+                <Field label="Contract start date" type="date" value={contract.start} onChange={v => updateContract({ start: v })} required />
+                <Field label="Contract end date" type="date" value={contract.end} onChange={v => updateContract({ end: v })} required />
                 <div className="grid grid-cols-2 gap-2">
-                  <Field label="Notice period" type="number" value={contract.noticePeriod} onChange={v => setContract(c => ({ ...c, noticePeriod: v }))} />
-                  <Field label="Unit" value={contract.noticePeriodType} onChange={v => setContract(c => ({ ...c, noticePeriodType: v }))} options={['Days', 'Months', 'Years']} />
+                  <Field label="Notice period" type="number" value={contract.noticePeriod} onChange={v => updateContract({ noticePeriod: v })} />
+                  <Field label="Unit" value={contract.noticePeriodType} onChange={v => updateContract({ noticePeriodType: v })} options={['Days', 'Months', 'Years']} />
                 </div>
-                <Field label="Notice date" type="date" value={contract.noticeDate} onChange={v => setContract(c => ({ ...c, noticeDate: v }))} />
-                <Field label="Renewal date" type="date" value={contract.renewalDate} onChange={v => setContract(c => ({ ...c, renewalDate: v }))} />
-                <Field label="Monthly rent" type="number" value={contract.monthlyRent} onChange={v => setContract(c => ({ ...c, monthlyRent: v }))} required />
-                <Field label="Currency" value={contract.currency} onChange={v => setContract(c => ({ ...c, currency: v.toUpperCase() }))} required />
+                <Field label="Notice date" type="date" value={contract.noticeDate} onChange={v => updateContract({ noticeDate: v })} />
+                <Field label="Renewal date" type="date" value={contract.renewalDate} onChange={v => updateContract({ renewalDate: v })} />
+                {rentSource && <p className="md:col-span-2 xl:col-span-3 text-xs font-semibold text-sky-700">{rentSource}</p>}
+                <Field label="Currency" value={contract.currency} onChange={v => setContract(c => ({ ...c, currency: v }))} required options={contract.currency && !CURRENCIES.includes(contract.currency) ? [contract.currency, ...CURRENCIES] : CURRENCIES} />
+                <Field label="Lease amount / security deposit" type="number" value={contract.securityDeposit} onChange={v => setContract(c => ({ ...c, securityDeposit: v }))} />
+                <Field label="Monthly rent (base rent)" type="number" value={contract.monthlyRent} onChange={v => setContract(c => ({ ...c, monthlyRent: v }))} required />
+                <Field label="Monthly maintenance" type="number" value={contract.maintenanceCost} onChange={v => setContract(c => ({ ...c, maintenanceCost: v }))} />
+                <Field label="Private parking cost" type="number" value={contract.parkingCost} onChange={v => setContract(c => ({ ...c, parkingCost: v }))} />
+                <Field label="Miscellaneous cost" type="number" value={contract.miscCost} onChange={v => setContract(c => ({ ...c, miscCost: v }))} />
                 <Field label="Payment method" value={contract.paymentMethod} onChange={v => setContract(c => ({ ...c, paymentMethod: v }))} options={['Bank Transfer', 'Cash', 'Online', 'Credit Card', 'Debit Card', 'Cheque', 'Cash Deposit']} />
-                <Field label="Rent reference" value={contract.rentReference} onChange={v => setContract(c => ({ ...c, rentReference: v }))} />
-                <Field label="Security deposit amount" type="number" value={contract.securityDeposit} onChange={v => setContract(c => ({ ...c, securityDeposit: v }))} />
-                <Field label="Security deposit currency" value={contract.securityDepositCurrency} onChange={v => setContract(c => ({ ...c, securityDepositCurrency: v.toUpperCase() }))} />
-                <Field label="Security deposit method" value={contract.securityDepositMethod} onChange={v => setContract(c => ({ ...c, securityDepositMethod: v }))} options={['Cash Deposit', 'Cheque', 'Bank Transfer', 'Amanah/Trust Deposit']} />
-                <Field label="Security deposit reference" value={contract.securityDepositRef} onChange={v => setContract(c => ({ ...c, securityDepositRef: v }))} />
               </>}
               <Field label="Electricity / water responsibility" value={contract.utilities} onChange={v => setContract(c => ({ ...c, utilities: v }))} options={['Personal', 'Company', 'Included']} />
               <Field label="Maintenance responsibility" value={contract.maintenance} onChange={v => setContract(c => ({ ...c, maintenance: v }))} options={['Active', 'InActive']} />
