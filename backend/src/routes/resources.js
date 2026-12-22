@@ -339,6 +339,8 @@ router.post('/:resource', requireWriteAccess, async (req, res, next) => { try {
   const cfg = resources[req.params.resource]; if (!cfg) return res.status(404).json({error: 'Unknown resource'});
   const [table, pk, orgCol] = cfg, {cols} = await schema(table), data = {...bodyOf(req)};
   if (!isPlatformAdmin(req.user)) data[orgCol] = req.user.organizationId; // never trust a client-supplied organization
+  // Legacy Building amenity flags are NOT NULL without a default; unchecked/hidden amenities are stored as 0.
+  if (req.params.resource === 'buildings') for (const col of ['IndoorGym','OutdoorGym','SwimmingPool','PrivateParking','GuestParking','ParkCourtYard','KidsPlayArea','JoggingTrack','TennisCourt','BasketballCourt','FreeWifi','Elevators','ConferenceRoom','IndependentSuperMarket']) if (cols.has(col) && data[col] == null) data[col] = 0;
   await checkReferences(req, data);
   await validateWrite(req, req.params.resource, data, null);
   const fields = Object.keys(data).filter(k => cols.has(k) && k !== pk);

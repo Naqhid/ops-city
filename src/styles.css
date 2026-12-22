@@ -453,3 +453,12 @@ td small,.data-table td small{font-size:12px}
 /* modals */
 .app-theme ~ .modal-backdrop .modal,.modal-backdrop .modal{border-radius:16px}
 .modal-head h2{color:#1d4ed8}
+
+/* Feedback 5: an uploaded photo must not stretch the shared rows and push the left-hand fields apart.
+   The viewer fills the rows the fields define; the image is cropped to fit instead of setting the height. */
+@media(min-width:901px){
+  .bm-info-section{grid-template-rows:auto repeat(6,min-content)}
+  .bm-info-section .bm-info-media>.bm-viewer{position:relative;height:auto;min-height:0;align-self:stretch;overflow:hidden}
+  .bm-info-section .bm-info-media>.bm-viewer>img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#f1f5f9}
+  .bm-info-section .bm-info-media>.bm-viewer>.bm-viewer-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+}
