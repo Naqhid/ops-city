@@ -62,41 +62,39 @@ router.get('/activity', async (req, res, next) => { try {
   const orgClause = admin ? '' : ' WHERE OrganizationID = ?';
   const params = admin ? [] : [req.user.organizationId];
   let where;
-  if (tenantHistory) {
-    const tenantId = String(req.query.entityId).slice(0, 100);
-    where = `${orgClause ? ' WHERE OrganizationID = ? AND ' : ' WHERE '}(
-      (EntityType = 'tenants' AND EntityID = ?)
-      OR (EntityType = 'tenant-leases' AND EntityID IN (
-        SELECT CAST(LeaseID AS CHAR) FROM PropertyLease WHERE TenantID = ?
-      ))
-      OR (EntityType = 'tenant-lease-schedule' AND EntityID IN (
-        SELECT CAST(s.ScheduleID AS CHAR) FROM LeaseSchedule s
-        JOIN PropertyLease l ON l.LeaseID = s.LeaseID WHERE l.TenantID = ?
-      ))
-    )`;
-    params.push(tenantId, tenantId, tenantId);
-  } else if (buildingHistory) {
-    const buildingId = String(req.query.entityId).slice(0, 100);
-    where = `${orgClause ? ' WHERE OrganizationID = ? AND ' : ' WHERE '}(
-      (EntityType = 'buildings' AND EntityID = ?)
-      OR (EntityType = 'floors' AND EntityID IN (
-        SELECT CAST(FloorID AS CHAR) FROM Floor WHERE Building_BuildingID = ?
-      ))
-      OR (EntityType = 'units' AND EntityID IN (
-        SELECT CAST(u.UnitID AS CHAR) FROM Unit u JOIN Floor f ON f.FloorID = u.Floor_FloorID WHERE f.Building_BuildingID = ?
-      ))
-      OR (EntityType = 'building-leases' AND EntityID IN (
-        SELECT CAST(LeaseID AS CHAR) FROM PropertyLease WHERE BuildingID = ?
-      ))
-      OR (EntityType = 'building-lease-schedule' AND EntityID IN (
-        SELECT CAST(s.ScheduleID AS CHAR) FROM LeaseSchedule s
-        JOIN PropertyLease l ON l.LeaseID = s.LeaseID WHERE l.BuildingID = ?
-      ))
-      OR (EntityType = 'expenses' AND EntityID IN (
-        SELECT CAST(ExpenseID AS CHAR) FROM PropertyExpense WHERE BuildingID = ?
-      ))
-    )`;
-    params.push(buildingId, buildingId, buildingId, buildingId, buildingId, buildingId);
+  // Related record IDs are collected with separate queries and matched as plain values. This avoids
+  // collation clashes between ActivityLog.EntityID and CAST(... AS CHAR), and a missing optional
+  // table (e.g. PropertyExpense before its migration) only drops that part of the history.
+  const idsOf = async (sql, args) => {
+    try { const [r] = await pool.query(sql, args); return r.map(x => String(x.id)); }
+    catch (e) { if (e.code === 'ER_NO_SUCH_TABLE' || e.code === 'ER_BAD_FIELD_ERROR') return []; throw e; }
+  };
+  const related = async groups => {
+    const parts = [], args = [];
+    for (const [type, ids] of groups) {
+      if (!ids.length) continue;
+      parts.push(`(EntityType = ? AND EntityID IN (${ids.map(() => '?').join(',')}))`);
+      args.push(type, ...ids);
+    }
+    return {sql: parts.join(' OR '), args};
+  };
+  if (tenantHistory || buildingHistory) {
+    const id = String(req.query.entityId).slice(0, 100);
+    const groups = tenantHistory ? [
+      ['tenants', [id]],
+      ['tenant-leases', await idsOf('SELECT LeaseID id FROM PropertyLease WHERE TenantID = ?', [id])],
+      ['tenant-lease-schedule', await idsOf('SELECT s.ScheduleID id FROM LeaseSchedule s JOIN PropertyLease l ON l.LeaseID = s.LeaseID WHERE l.TenantID = ?', [id])],
+    ] : [
+      ['buildings', [id]],
+      ['floors', await idsOf('SELECT FloorID id FROM Floor WHERE Building_BuildingID = ?', [id])],
+      ['units', await idsOf('SELECT u.UnitID id FROM Unit u JOIN Floor f ON f.FloorID = u.Floor_FloorID WHERE f.Building_BuildingID = ?', [id])],
+      ['building-leases', await idsOf('SELECT LeaseID id FROM PropertyLease WHERE BuildingID = ?', [id])],
+      ['building-lease-schedule', await idsOf('SELECT s.ScheduleID id FROM LeaseSchedule s JOIN PropertyLease l ON l.LeaseID = s.LeaseID WHERE l.BuildingID = ?', [id])],
+      ['expenses', await idsOf('SELECT ExpenseID id FROM PropertyExpense WHERE BuildingID = ?', [id])],
+    ];
+    const r = await related(groups);
+    where = `${orgClause ? ' WHERE OrganizationID = ? AND ' : ' WHERE '}(${r.sql})`;
+    params.push(...r.args);
   } else {
     const conditions = ['EntityType = ?'];
     params.push(entityType.slice(0, 80));
