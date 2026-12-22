@@ -43,6 +43,11 @@ router.get('/', requirePermission('tenants.view'), async (req, res, next) => { t
       [tenant.TenantID]
     );
   } catch (e) {
+    if (e.code === 'ER_NO_SUCH_TABLE') {
+      // Table not created yet on this database: show "no documents" instead of failing the tenant page.
+      console.warn('TenantAttachment table is missing; run backend/database/migrate.js (014a creates it).');
+      return res.json({data: []});
+    }
     if (e.code !== 'ER_BAD_FIELD_ERROR') throw e;
     // Database without migration 015 (document versions): list with the original columns.
     console.warn('TenantAttachment is missing migration 015 columns; run backend/database/migrate.js:', e.sqlMessage);
