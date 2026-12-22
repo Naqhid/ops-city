@@ -32,26 +32,23 @@ async function loadTenant(req, tenantId) {
 
 router.get('/', requirePermission('tenants.view'), async (req, res, next) => { try {
   const tenant = await loadTenant(req, req.query.tenantId);
-  const tenantScope = scope(req);
+  // Name and ContentType are LONGTEXT. Sorting rows that carry them makes MySQL 8 use a filesort that can
+  // fail with "Out of sort memory", so the rows are sorted here instead. loadTenant() has already checked
+  // the organization, so the TenantAttachment query needs no join.
   let rows;
   try {
     [rows] = await pool.query(
-      `    SELECT a.ID,a.Name,a.ContentType,a.TypeID,a.Title,a.Description,a.EffectiveDate,a.ExpiryDate,a.VisibilityLevel,a.Version,a.PreviousAttachmentID,a.UpdatedDate
-       FROM TenantAttachment a JOIN Tenant t ON t.TenantID = a.TenantID
-      WHERE a.TenantID = ? AND COALESCE(a.IsArchived,0)=0${tenantScope.sql} ORDER BY a.ID DESC`,
-      [tenant.TenantID, ...tenantScope.params]
+      `SELECT ID,Name,ContentType,TypeID,Title,Description,EffectiveDate,ExpiryDate,VisibilityLevel,Version,PreviousAttachmentID,UpdatedDate
+         FROM TenantAttachment WHERE TenantID = ? AND COALESCE(IsArchived,0)=0`,
+      [tenant.TenantID]
     );
   } catch (e) {
     if (e.code !== 'ER_BAD_FIELD_ERROR') throw e;
     // Database without migration 015 (document versions): list with the original columns.
-    console.warn('TenantAttachment is missing migration 015 columns; run backend/database/migrate.js', e.sqlMessage);
-    [rows] = await pool.query(
-      `SELECT a.ID,a.Name,a.ContentType,a.TypeID,a.Title,a.UpdatedDate
-       FROM TenantAttachment a JOIN Tenant t ON t.TenantID = a.TenantID
-      WHERE a.TenantID = ?${tenantScope.sql} ORDER BY a.ID DESC`,
-      [tenant.TenantID, ...tenantScope.params]
-    );
+    console.warn('TenantAttachment is missing migration 015 columns; run backend/database/migrate.js:', e.sqlMessage);
+    [rows] = await pool.query('SELECT ID,Name,ContentType,TypeID,Title,UpdatedDate FROM TenantAttachment WHERE TenantID = ?', [tenant.TenantID]);
   }
+  rows.sort((a, b) => Number(b.ID) - Number(a.ID));
   res.json({data: rows});
 } catch (e) { next(e); } });
 
