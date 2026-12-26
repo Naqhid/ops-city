@@ -3,6 +3,7 @@ import { Download, FileText, Pencil, Plus, RefreshCw, Search, Trash2 } from 'luc
 import { PageHeader, TableWrap, TableHead, Th, Pagination } from '../shared'
 import { api } from '../lib/api'
 import '../styles/pages-theme.css'
+import { confirmDialog, promptDialog } from '../lib/dialog'
 
 type AgreementTemplate = {
   AgreementID: number
@@ -50,7 +51,7 @@ export function AgreementsPage({ onDraft }: { onDraft: (name: string) => void })
   }
 
   const deleteTemplate = async (row: AgreementTemplate) => {
-    if (!window.confirm(`Delete the "${row.TemplateName}" agreement template? Generated agreements remain preserved.`)) return
+    if (!(await confirmDialog(`Delete the "${row.TemplateName}" agreement template? Generated agreements remain preserved.`))) return
     setError('')
     try {
       await api.remove('agreements', row.AgreementID)

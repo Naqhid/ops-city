@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Download, Mail, RefreshCw, Trash2, X } from 'lucide-react'
 import { apiBlob, apiRequest } from '../lib/api'
+import { confirmDialog, promptDialog } from '../lib/dialog'
 
 type Invoice = {
   InvoiceID: number
@@ -78,7 +79,7 @@ export function InvoiceHistoryModal({ entityType, entityId, hasPermission, onClo
   const startVoid = (id: number) => setVoidingId(id)
 
   const confirmVoid = async (id: number) => {
-    const reason = window.prompt('Enter the reason for voiding this invoice:')?.trim()
+    const reason = (await promptDialog('Enter the reason for voiding this invoice:'))?.trim()
     if (!reason) return
     setError('')
     try {

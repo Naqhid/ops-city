@@ -6,6 +6,7 @@ import { showToast } from "../lib/toasts";
 import { TenantAgreementsTab } from "./TenantAgreementsTab";
 import { InvoiceHistoryModal } from "./InvoiceHistoryModal";
 import { countryOptions, ID_TYPES, TENANT_DOC_TYPES } from "../lib/countries";
+import { confirmDialog, promptDialog } from '../lib/dialog'
 
 function apiRequest<T>(path: string, init: RequestInit = {}) {
   return apiRequestWithToasts<T>(path, init, { notify: false });
@@ -272,8 +273,8 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
   // Unsaved-changes guard
   const [isDirty, setIsDirty] = useState(false);
   const updateForm = (key: string, value: string) => { setForm(prev => ({ ...prev, [key]: value })); setIsDirty(true); };
-  const handleBackToTenants = () => {
-    if (isDirty && !window.confirm("You have unsaved changes. Discard and go back?")) return;
+  const handleBackToTenants = async () => {
+    if (isDirty && !(await confirmDialog("You have unsaved changes. Discard and go back?"))) return;
     setSelectedTenant(null);
     setIsDirty(false);
   };
@@ -542,7 +543,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
         `/workflows/leases/${lease.LeaseID}/schedules/generate`,
         {method: "POST", body: JSON.stringify({preview: true})}
       );
-      if (!window.confirm(`Generate ${preview.data.count} monthly rent rows totalling ${preview.data.currency} ${preview.data.total.toFixed(2)}?`)) return;
+      if (!(await confirmDialog(`Generate ${preview.data.count} monthly rent rows totalling ${preview.data.currency} ${preview.data.total.toFixed(2)}?`))) return;
       await apiRequest(`/workflows/leases/${lease.LeaseID}/schedules/generate`, {method: "POST", body: JSON.stringify({})});
       const rows = await apiRequest<{data: Record<string, any>[]}>(`/workflows/leases/${lease.LeaseID}/schedules`);
       setRentRows(rows.data.map(rentFromRow));
@@ -649,7 +650,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     } catch (e) { notify(`Could not complete close-out: ${e instanceof Error ? e.message : "request failed"}`); }
   };
   const deleteRental = async (scheduleId: number) => {
-    if (!window.confirm("Delete this unpaid schedule line? Its history will be retained.")) return;
+    if (!(await confirmDialog("Delete this unpaid schedule line? Its history will be retained."))) return;
     try {
       await apiRequest(`/workflows/schedules/${scheduleId}`, {method: "DELETE"});
       if (tenantLease) {
@@ -684,7 +685,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     } catch (e) { notify(`Tenant document upload failed: ${e instanceof Error ? e.message : "request failed"}`); }
   };
   const removeAttachment = async (documentId: number) => {
-    if (!window.confirm("Remove this tenant document? The deletion will be recorded in history.")) return;
+    if (!(await confirmDialog("Remove this tenant document? The deletion will be recorded in history."))) return;
     try {
       await apiRequest(`/tenant-files/${documentId}`, {method: "DELETE"});
       setAttachments(prev => prev.filter(document => document.id !== documentId));
@@ -697,11 +698,11 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
     input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{const body=new FormData();body.append("file",file);const result=await apiUpload<{data:Record<string,any>}>(`/tenant-files/${document.id}/replace`,body);const row=result.data;setAttachments(prev=>prev.map(item=>item.id===document.id?{...item,name:String(row.Name||file.name),title:String(row.Title||item.title),updatedDate:dateForInput(row.UpdatedDate)}:item));notify("Tenant document replacement saved as a new version.")}catch(e){notify(`Could not replace tenant document: ${e instanceof Error?e.message:"request failed"}`)}};input.click();
   };
   const editAttachmentMetadata=async(document:TenantDocument)=>{
-    const title=window.prompt("Document title",document.title||document.name)?.trim();
+    const title=(await promptDialog("Document title",document.title||document.name))?.trim();
     if(title===undefined)return;
-    const description=window.prompt("Document description","")?.trim()||null;
-    const effectiveDate=window.prompt("Effective date (YYYY-MM-DD)","");
-    const expiryDate=window.prompt("Expiry date (YYYY-MM-DD)","");
+    const description=(await promptDialog("Document description",""))?.trim()||null;
+    const effectiveDate=(await promptDialog("Effective date (YYYY-MM-DD)",""));
+    const expiryDate=(await promptDialog("Expiry date (YYYY-MM-DD)",""));
     if((effectiveDate&&!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate))||(expiryDate&&!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate))){notify("Document dates must use YYYY-MM-DD.");return}
     try{await apiRequest(`/tenant-files/${document.id}`,{method:"PUT",body:JSON.stringify({Title:title||document.name,Description:description,EffectiveDate:effectiveDate||null,ExpiryDate:expiryDate||null,VisibilityLevel:"Organization"})});setAttachments(prev=>prev.map(item=>item.id===document.id?{...item,title:title||document.name}:item));notify("Tenant document metadata updated.");}catch(e){notify(`Could not update tenant document: ${e instanceof Error?e.message:"request failed"}`)}
   };
@@ -838,7 +839,7 @@ export default function TenantsAndRentalsPage(_props: { query?: string; setQuery
           <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div className="flex flex-wrap items-end gap-2"><Field label="From" type="date" value={transactionFrom} onChange={setTransactionFrom}/><Field label="To" type="date" value={transactionTo} onChange={setTransactionTo}/></div><div className="flex flex-wrap gap-2"><Button tone="success" onClick={() => { setActiveRentId(null); setRentForm({year:String(new Date().getUTCFullYear()),month:months[new Date().getUTCMonth()],date:new Date().toISOString().slice(0,10),paymentFor:"Monthly Rent",currency:schedule.currency,amount:"",payingAmount:"0"}); setShowRentModal(true); }}>＋ Add Rental</Button><Button tone="light" onClick={() => setShowInvoiceHistory(true)}>Invoice History</Button><Button tone="light" onClick={() => void generateTenantDocument("Receipt")}>Receipt</Button><Button tone="dark" onClick={() => void generateTenantDocument("Invoice")}>Invoice</Button></div></div>
           <div className="px-5 pb-5"><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div className="text-sm text-slate-500">{filteredRentRows.length} rent entries</div><input className={`${inputClass} sm:max-w-xs`} placeholder="Search transactions..." value={rentSearch} onChange={e => setRentSearch(e.target.value)} /></div>
             <SimpleTable headers={["", "Year", "Month", "Date", "Rent Type", "Payment Method", "Description", "Currency", "Total Amount", "Paying Amount", "Balance", "Actions"]}>
-              {filteredRentRows.map(r => <tr key={r.id} data-rent-row><td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${r.type} due ${r.date}`} checked={selectedScheduleIds.includes(r.id)} onChange={e => setSelectedScheduleIds(ids => e.target.checked ? [...new Set([...ids, r.id])] : ids.filter(id => id !== r.id))} /></td><td className="px-4 py-3">{r.year}</td><td className="px-4 py-3">{r.month}</td><td className="whitespace-nowrap px-4 py-3">{r.date}</td><td className="px-4 py-3">{r.type}</td><td className="px-4 py-3">{r.method}</td><td className="px-4 py-3">{r.description}</td><td className="px-4 py-3">{r.currency}</td><td className="px-4 py-3 font-semibold">{r.total.toLocaleString()}</td><td className="px-4 py-3">{r.paid.toLocaleString()}</td><td className="px-4 py-3">{r.balance.toLocaleString()}</td><td className="whitespace-nowrap px-4 py-3"><div className="flex items-center gap-1.5">{r.posted ? <IconButton tone="success" title="View invoice history" onClick={() => setShowInvoiceHistory(true)}><Eye size={16} /></IconButton> : <><button type="button" onClick={() => { setActiveRentId(r.id); setPaymentForm({amount:String(r.balance),method:"Cheque",itemType:"",bank:"",debitCredit:r.type,reference:"",date:new Date().toISOString().slice(0,10)}); setShowPaymentModal(true); }} style={{ backgroundColor: "#0284c7", color: "#ffffff" }} className="inline-flex items-center whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition hover:brightness-110">Pay/Post</button>{r.balance > 0 && hasPermission("tenant_leases.edit") && <button type="button" title="Waive line (requires permission)" onClick={() => { setWaivingId(r.id); setWaiveReason(""); }} style={{ backgroundColor: "#f59e0b", color: "#fff" }} className="rounded-md px-2 py-1.5 text-xs font-semibold">Waive</button>}{hasPermission("tenant_leases.edit") && <button type="button" title="Add debit or credit adjustment" onClick={async()=>{const amount=window.prompt("Enter adjustment amount (use negative for credit):");if(!amount)return;const reason=window.prompt("Enter adjustment reason:")?.trim();if(!reason)return;try{await apiRequest(`/workflows/schedules/${r.id}/adjustments`,{method:"POST",body:JSON.stringify({Amount:Number(amount),Reason:reason})});notify("Adjustment recorded.");if(tenantLease){const rows=await apiRequest<{data:Record<string,any>[]}>(`/workflows/leases/${tenantLease.LeaseID}/schedules`);setRentRows(rows.data.map(rentFromRow))}}catch(e){notify(e instanceof Error?e.message:"Could not record adjustment.")}}} style={{ backgroundColor:"#7c3aed",color:"#fff" }} className="rounded-md px-2 py-1.5 text-xs font-semibold">Adjust</button>}{r.paid === 0 && <><IconButton tone="success" title="Edit unpaid schedule line" onClick={() => { setActiveRentId(r.id); setRentForm({ year: String(r.year), month: r.month, date: r.date, paymentFor: r.type, currency: r.currency, amount: String(r.total), payingAmount: "0" }); setShowRentModal(true); }}><Pencil size={16} /></IconButton><IconButton tone="danger" title="Delete unpaid schedule line" onClick={() => void deleteRental(r.id)}><Trash2 size={16} /></IconButton></>}</>}</div></td></tr>)}
+              {filteredRentRows.map(r => <tr key={r.id} data-rent-row><td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${r.type} due ${r.date}`} checked={selectedScheduleIds.includes(r.id)} onChange={e => setSelectedScheduleIds(ids => e.target.checked ? [...new Set([...ids, r.id])] : ids.filter(id => id !== r.id))} /></td><td className="px-4 py-3">{r.year}</td><td className="px-4 py-3">{r.month}</td><td className="whitespace-nowrap px-4 py-3">{r.date}</td><td className="px-4 py-3">{r.type}</td><td className="px-4 py-3">{r.method}</td><td className="px-4 py-3">{r.description}</td><td className="px-4 py-3">{r.currency}</td><td className="px-4 py-3 font-semibold">{r.total.toLocaleString()}</td><td className="px-4 py-3">{r.paid.toLocaleString()}</td><td className="px-4 py-3">{r.balance.toLocaleString()}</td><td className="whitespace-nowrap px-4 py-3"><div className="flex items-center gap-1.5">{r.posted ? <IconButton tone="success" title="View invoice history" onClick={() => setShowInvoiceHistory(true)}><Eye size={16} /></IconButton> : <><button type="button" onClick={() => { setActiveRentId(r.id); setPaymentForm({amount:String(r.balance),method:"Cheque",itemType:"",bank:"",debitCredit:r.type,reference:"",date:new Date().toISOString().slice(0,10)}); setShowPaymentModal(true); }} style={{ backgroundColor: "#0284c7", color: "#ffffff" }} className="inline-flex items-center whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition hover:brightness-110">Pay/Post</button>{r.balance > 0 && hasPermission("tenant_leases.edit") && <button type="button" title="Waive line (requires permission)" onClick={() => { setWaivingId(r.id); setWaiveReason(""); }} style={{ backgroundColor: "#f59e0b", color: "#fff" }} className="rounded-md px-2 py-1.5 text-xs font-semibold">Waive</button>}{hasPermission("tenant_leases.edit") && <button type="button" title="Add debit or credit adjustment" onClick={async()=>{const amount=(await promptDialog("Enter adjustment amount (use negative for credit):"));if(!amount)return;const reason=(await promptDialog("Enter adjustment reason:"))?.trim();if(!reason)return;try{await apiRequest(`/workflows/schedules/${r.id}/adjustments`,{method:"POST",body:JSON.stringify({Amount:Number(amount),Reason:reason})});notify("Adjustment recorded.");if(tenantLease){const rows=await apiRequest<{data:Record<string,any>[]}>(`/workflows/leases/${tenantLease.LeaseID}/schedules`);setRentRows(rows.data.map(rentFromRow))}}catch(e){notify(e instanceof Error?e.message:"Could not record adjustment.")}}} style={{ backgroundColor:"#7c3aed",color:"#fff" }} className="rounded-md px-2 py-1.5 text-xs font-semibold">Adjust</button>}{r.paid === 0 && <><IconButton tone="success" title="Edit unpaid schedule line" onClick={() => { setActiveRentId(r.id); setRentForm({ year: String(r.year), month: r.month, date: r.date, paymentFor: r.type, currency: r.currency, amount: String(r.total), payingAmount: "0" }); setShowRentModal(true); }}><Pencil size={16} /></IconButton><IconButton tone="danger" title="Delete unpaid schedule line" onClick={() => void deleteRental(r.id)}><Trash2 size={16} /></IconButton></>}</>}</div></td></tr>)}
             </SimpleTable>
           </div>
         </div>}

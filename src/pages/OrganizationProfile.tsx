@@ -4,6 +4,7 @@ import { apiRequest, apiUpload, apiBlob } from '../lib/api'
 import { PageHeader, Status } from '../shared'
 import { AuthUser } from './MasterSetupPages'
 import '../styles/org-profile.css'
+import { confirmDialog, promptDialog } from '../lib/dialog'
 
 type Org = {
   OrganizationID: number; Name: string; OrgCode?: string; City?: string; Country?: string; Phone?: string
@@ -148,7 +149,7 @@ export function OrganizationProfile({
   }
 
   const deleteDoc = async (id: number, name: string) => {
-    if (!window.confirm(`Delete "${name}"? This cannot be undone.`)) return
+    if (!(await confirmDialog(`Delete "${name}"? This cannot be undone.`))) return
     try {
       await apiRequest(`/org-files/${id}`, { method: 'DELETE' })
       setDocs(prev => prev.filter(d => d.FileID !== id))

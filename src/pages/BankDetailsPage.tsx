@@ -3,6 +3,7 @@ import { banksApi, Bank } from "../api/client";
 import { PageHeader, TableWrap, TableHead, Th, Pagination, PageLoader } from "../shared";
 import { Plus, Search, Pencil, Eye, Trash2, ArrowLeft, Save, Landmark } from "lucide-react";
 import "../styles/pages-theme.css";
+import { confirmDialog, promptDialog } from '../lib/dialog'
 
 type BankForm = Omit<Bank, "id">;
 
@@ -136,7 +137,7 @@ export default function BankDetailsPage() {
   }, [mode, selectedId, form, fetchBanks]);
 
   const deleteBank = useCallback(async (bank: Bank) => {
-    if (!window.confirm(`Delete ${bank.itemCode}?`)) return;
+    if (!(await confirmDialog(`Delete ${bank.itemCode}?`))) return;
     try {
       await banksApi.delete(bank.id);
       setNotice(`${bank.itemCode} deleted.`);

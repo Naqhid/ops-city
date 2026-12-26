@@ -3,6 +3,7 @@ import { listResource, createResource, updateResource, deleteResource } from '..
 import { Plus, Search, Pencil, Eye, Trash2, X, Building2, Users, Wallet, FileText, Upload, ArrowLeft } from 'lucide-react'
 import { PageHeader, TableWrap, TableHead, Th, Pagination } from '../shared'
 import { showToast } from '../lib/toasts'
+import { confirmDialog, promptDialog } from '../lib/dialog'
 
 
 type Relation = { id:string; name:string; investorId:string; status:string; date:string; amount:number; currency:string; pl:number; transactionDate:string }
@@ -49,8 +50,8 @@ function InvestorRelationDetail({ buildingName }: { buildingName?: string }){
   try{const rows=await listResource('costs');setCosts(rows.map((r:any,i:number)=>({id:String(r.CostID??i+1),type:String(r.CostType??r.Description??''),date:String(r.Date??r.CostDate??''),currency:String(r.Currency??'QAR'),amount:Number(r.Amount??0),transactionDate:String(r.TransactionDate??r.Date??'')})))}
   catch(e:any){setApiError(`Saved, but could not refresh costs: ${e.message}`)}
  }
- const removeRelation=async(id:string)=>{if(confirm('Delete this investor relation?'))try{await deleteResource('investor-relations',id,{notify:false});setRelations(old=>old.filter(r=>r.id!==id));showToast('Investor relation deleted successfully.')}catch(e:any){setApiError('');showToast(e.message||'Could not delete investor relation.','error')}}
- const removeCost=async(id:string)=>{if(confirm('Delete this cost record?'))try{await deleteResource('costs',id,{notify:false});setCosts(old=>old.filter(r=>r.id!==id));showToast('Cost deleted successfully.')}catch(e:any){setApiError('');showToast(e.message||'Could not delete cost.','error')}}
+ const removeRelation=async(id:string)=>{if((await confirmDialog('Delete this investor relation?')))try{await deleteResource('investor-relations',id,{notify:false});setRelations(old=>old.filter(r=>r.id!==id));showToast('Investor relation deleted successfully.')}catch(e:any){setApiError('');showToast(e.message||'Could not delete investor relation.','error')}}
+ const removeCost=async(id:string)=>{if((await confirmDialog('Delete this cost record?')))try{await deleteResource('costs',id,{notify:false});setCosts(old=>old.filter(r=>r.id!==id));showToast('Cost deleted successfully.')}catch(e:any){setApiError('');showToast(e.message||'Could not delete cost.','error')}}
  const saveAttachment=()=>{if(!attachmentForm.title.trim()){showToast('Please enter a document title.','error');return}setAttachments(old=>[...old,{...attachmentForm,id:`${Date.now()}`}]);setModal(null);showToast('Attachment added successfully.')}
  const currencyTotal=costs.reduce((n,c)=>n+Number(c.amount||0),0); const percentageTotal=relations.reduce((n,r)=>n+Number(r.pl||0),0)
  const amountTotal=relations.reduce((n,r)=>n+Number(r.amount||0),0)
@@ -77,7 +78,7 @@ function InvestorRelationDetail({ buildingName }: { buildingName?: string }){
    <section className="panel">
     <div className="panel-head" style={{marginBottom:14}}><div><h2>Supporting Documents</h2><p>Files associated with this investor relation.</p></div><button className="primary-btn" onClick={()=>{setAttachmentForm({id:'',type:'General Documents',title:'',file:''});setModal('attachment')}}><Upload size={15}/> Add Attachment</button></div>
     <TableWrap><TableHead><Th>No.</Th><Th>Type</Th><Th>Title</Th><Th>Attachments</Th><Th>Actions</Th></TableHead><tbody>
-     {attachments.map((a,i)=><tr key={a.id}><td>{i+1}</td><td>{a.type}</td><td>{a.title}</td><td><button className="link" style={{display:'inline-flex',alignItems:'center',gap:6}} onClick={()=>showToast(`Selected attachment: ${a.file||a.title}`)}><FileText size={14}/>{a.file||'No file attached'}</button></td><td><div className="row-actions"><button title="View document" onClick={()=>showToast(`${a.title}${a.file?` · ${a.file}`:''}`)}><Eye size={14}/></button><button title="Delete document" style={{color:'#d64545'}} onClick={()=>{if(confirm('Delete this attachment?')){setAttachments(old=>old.filter(x=>x.id!==a.id));showToast('Attachment deleted successfully.')}}}><Trash2 size={14}/></button></div></td></tr>)}
+     {attachments.map((a,i)=><tr key={a.id}><td>{i+1}</td><td>{a.type}</td><td>{a.title}</td><td><button className="link" style={{display:'inline-flex',alignItems:'center',gap:6}} onClick={()=>showToast(`Selected attachment: ${a.file||a.title}`)}><FileText size={14}/>{a.file||'No file attached'}</button></td><td><div className="row-actions"><button title="View document" onClick={()=>showToast(`${a.title}${a.file?` · ${a.file}`:''}`)}><Eye size={14}/></button><button title="Delete document" style={{color:'#d64545'}} onClick={async()=>{if((await confirmDialog('Delete this attachment?'))){setAttachments(old=>old.filter(x=>x.id!==a.id));showToast('Attachment deleted successfully.')}}}><Trash2 size={14}/></button></div></td></tr>)}
      {attachments.length===0&&<tr><td className="empty-row" colSpan={5}>No supporting documents attached.</td></tr>}
     </tbody></TableWrap>
    </section>
@@ -92,7 +93,7 @@ function InvestorRelationDetail({ buildingName }: { buildingName?: string }){
    <section className="panel">
     <div className="panel-head" style={{marginBottom:14}}><div><h2>Supporting Documents</h2><p>Costing invoices and related attachments.</p></div><button className="primary-btn" onClick={()=>{setAttachmentForm({id:'',type:'Miscellaneous',title:'',file:''});setModal('attachment')}}><Upload size={15}/> Add Attachment</button></div>
     <TableWrap><TableHead><Th>No.</Th><Th>Type</Th><Th>Title</Th><Th>Attachments</Th><Th>Actions</Th></TableHead><tbody>
-     {attachments.map((a,i)=><tr key={a.id}><td>{i+1}</td><td>{a.type}</td><td>{a.title}</td><td>{a.file||'—'}</td><td><div className="row-actions"><button title="View" onClick={()=>showToast(a.title)}><Eye size={14}/></button><button title="Delete" style={{color:'#d64545'}} onClick={()=>{if(confirm('Delete this attachment?')){setAttachments(old=>old.filter(x=>x.id!==a.id));showToast('Attachment deleted successfully.')}}}><Trash2 size={14}/></button></div></td></tr>)}
+     {attachments.map((a,i)=><tr key={a.id}><td>{i+1}</td><td>{a.type}</td><td>{a.title}</td><td>{a.file||'—'}</td><td><div className="row-actions"><button title="View" onClick={()=>showToast(a.title)}><Eye size={14}/></button><button title="Delete" style={{color:'#d64545'}} onClick={async()=>{if((await confirmDialog('Delete this attachment?'))){setAttachments(old=>old.filter(x=>x.id!==a.id));showToast('Attachment deleted successfully.')}}}><Trash2 size={14}/></button></div></td></tr>)}
     </tbody></TableWrap>
    </section>
   </>}

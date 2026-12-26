@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { Download, Mail, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { apiBlob, apiRequest } from '../lib/api'
 import { PageHeader } from '../shared'
+import { confirmDialog, promptDialog } from '../lib/dialog'
 
 type Invoice = {
   InvoiceID: number
@@ -108,7 +109,7 @@ export default function InvoicesPage({ hasPermission }: Props) {
   }
 
   const confirmVoid = async (id: number) => {
-    const reason = window.prompt('Enter the reason for voiding this invoice:')?.trim()
+    const reason = (await promptDialog('Enter the reason for voiding this invoice:'))?.trim()
     if (!reason) return
     setError('')
     try {

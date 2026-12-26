@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react'
 import { apiRequest } from '../lib/api'
 import { PageHeader } from '../shared'
 import '../styles/notifications-rents.css'
+import { confirmDialog, promptDialog } from '../lib/dialog'
 
 type Reminder = {
   ReminderID: number
@@ -123,7 +124,7 @@ export function NotificationsPanel({ hasPermission, onViewRecord }: { hasPermiss
     if (!canManage) return
     const isCritical = r.ReminderType.includes('expiry') || r.ReminderType.includes('closeout')
     const reason = isCritical
-      ? window.prompt(`This is a critical reminder. Enter a reason to dismiss "${r.Title}":`)?.trim()
+      ? (await promptDialog(`This is a critical reminder. Enter a reason to dismiss "${r.Title}":`))?.trim()
       : 'Acknowledged'
     if (!reason) return
     await action(r.ReminderID, 'dismiss', { Reason: reason })
@@ -133,13 +134,13 @@ export function NotificationsPanel({ hasPermission, onViewRecord }: { hasPermiss
     if (!canManage) return
     const tomorrow = new Date()
     tomorrow.setDate(tomorrow.getDate() + 1)
-    const until = window.prompt('Snooze until (YYYY-MM-DD):', tomorrow.toISOString().slice(0, 10))?.trim()
+    const until = (await promptDialog('Snooze until (YYYY-MM-DD):', tomorrow.toISOString().slice(0, 10)))?.trim()
     if (!until || !/^\d{4}-\d{2}-\d{2}$/.test(until)) return
     await action(r.ReminderID, 'snooze', { SnoozedUntil: until })
   }
   const emailReminder = async (r: Reminder) => {
     if (!canManage) return
-    const to = window.prompt(`Send "${r.Title}" to which email address?`)?.trim()
+    const to = (await promptDialog(`Send "${r.Title}" to which email address?`))?.trim()
     if (!to) return
     try { await apiRequest(`/workflows/reminders/${r.ReminderID}/email`, {method: 'POST', body: JSON.stringify({To: to})}); setNotice(`Reminder emailed to ${to}.`); window.setTimeout(() => setNotice(''), 4000) }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not email reminder') }
@@ -415,7 +416,7 @@ export function NotificationsPage({
   const dismiss = async (reminder: Reminder) => {
     const critical = reminder.ReminderType.includes('expiry') || reminder.ReminderType.includes('closeout')
     const reason = critical
-      ? window.prompt(`Enter a reason to dismiss "${reminder.Title}" (required):`)?.trim()
+      ? (await promptDialog(`Enter a reason to dismiss "${reminder.Title}" (required):`))?.trim()
       : 'Acknowledged'
     if (!reason) return
     await action(reminder, 'dismiss', { Reason: reason })
@@ -424,13 +425,13 @@ export function NotificationsPage({
   const snooze = async (reminder: Reminder) => {
     const tomorrow = new Date()
     tomorrow.setDate(tomorrow.getDate() + 1)
-    const date = window.prompt('Snooze until (YYYY-MM-DD):', tomorrow.toISOString().slice(0, 10))?.trim()
+    const date = (await promptDialog('Snooze until (YYYY-MM-DD):', tomorrow.toISOString().slice(0, 10)))?.trim()
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return
     await action(reminder, 'snooze', { SnoozedUntil: date })
   }
   const emailReminder = async (reminder: Reminder) => {
     if (!canManage) return
-    const to = window.prompt(`Send "${reminder.Title}" to which email address?`)?.trim()
+    const to = (await promptDialog(`Send "${reminder.Title}" to which email address?`))?.trim()
     if (!to) return
     try { await apiRequest(`/workflows/reminders/${reminder.ReminderID}/email`, {method: 'POST', body: JSON.stringify({To: to})}); setNotice(`Reminder emailed to ${to}.`) }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not email reminder') }

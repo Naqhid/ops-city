@@ -3,6 +3,7 @@ import { Eye, Pencil, Plus, Trash2, Users, X, ChevronDown, RefreshCw, Building2,
 import { apiRequest } from '../lib/api'
 import { DataTable, PageHeader, Status, TableWrap, TableHead, Th } from '../shared'
 import '../styles/master-setup.css'
+import { confirmDialog, promptDialog } from '../lib/dialog'
 
 export type AuthUser = { id: number | string; email: string; username: string; name: string; role: string; roles?: string[]; organizationId?: number | null; organizationName?: string | null; permissions?: string[] }
 
@@ -178,7 +179,7 @@ async function confirmDelete(resource: string, id: number, what: string, setErro
     : resource === 'roles'
       ? 'The role will be permanently removed. Reassign every user first; audit history will remain.'
       : 'This record will be permanently removed. Related records may prevent deletion.'
-  if (!window.confirm(`Permanently delete ${what}? ${consequence}`)) return
+  if (!(await confirmDialog(`Permanently delete ${what}? ${consequence}`))) return
   void master.remove(resource, id).then(reload).catch(e => setError(e instanceof Error ? e.message : 'Could not delete'))
 }
 
@@ -573,7 +574,7 @@ export function UsersPage({ currentUser }: { currentUser: AuthUser | null }) {
   })
   const toggleUserStatus = async (user: User) => {
     const active = !user.is_active
-    if (!window.confirm(`${active ? 'Activate' : 'Deactivate'} ${user.display_name || user.email}?`)) return
+    if (!(await confirmDialog(`${active ? 'Activate' : 'Deactivate'} ${user.display_name || user.email}?`))) return
     try { await master.save('users', user.id, { is_active: active ? 1 : 0 }); setNotice(`${user.display_name || user.email} ${active ? 'activated' : 'deactivated'} successfully.`); users.reload() }
     catch (e) { users.setError(e instanceof Error ? e.message : 'Could not change user status') }
   }

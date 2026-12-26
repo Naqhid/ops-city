@@ -3,6 +3,7 @@ import { apiGet } from '../api/client'
 import { Download, FileUp, Pencil, Plus, Search, Trash2, WalletCards, X } from 'lucide-react'
 import { apiBlob, apiRequest, apiUpload } from '../lib/api'
 import { PageHeader, TableWrap, TableHead, Th } from '../shared'
+import { confirmDialog, promptDialog } from '../lib/dialog'
 
 type AnyRow = Record<string, any>
 type ExpenseRow = {
@@ -217,7 +218,7 @@ export function BuildingExpensesPage(props: { query?: string; setQuery?: (v: str
   }
 
   const deleteExpense = async (row: ExpenseRow) => {
-    if (!window.confirm(`Delete expense #${row.id}? This permanently removes the unpaid expense.`)) return
+    if (!(await confirmDialog(`Delete expense #${row.id}? This permanently removes the unpaid expense.`))) return
     setError('')
     try {
       await apiRequest(`/workflows/expenses/${row.id}`, { method: 'DELETE' })
